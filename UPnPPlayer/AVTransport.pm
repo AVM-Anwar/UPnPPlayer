@@ -6,9 +6,14 @@ package Plugins::UPnPPlayer::AVTransport;
 use strict;
 use warnings;
 
+use Time::HiRes ();
+
 use Slim::Utils::Log;
 use Slim::Utils::Prefs;
+use Slim::Utils::Timers;
 use Slim::Player::Playlist;
+
+use constant START_MAX => 5;
 
 use Plugins::UPnPPlayer::Util qw(xmlUnescape upnpTimeToSeconds secondsToHms soapFault);
 use Plugins::UPnPPlayer::State;
@@ -107,6 +112,10 @@ sub _setAVTransportURI {
 	$s->{numberOfTracks} = 1;
 	$s->{currentTrack}   = 1;
 	$s->{seeking}        = 0;
+	$s->{starting}       = 1;
+
+	Slim::Utils::Timers::killTimers(__PACKAGE__, \&_startBackstop);
+	Slim::Utils::Timers::setTimer(__PACKAGE__, Time::HiRes::time() + START_MAX, \&_startBackstop);
 
 	local $Plugins::UPnPPlayer::State::BUSY = 1;
 	$client->execute(['playlist', 'clear']);
@@ -114,6 +123,26 @@ sub _setAVTransportURI {
 
 	return {};
 }
+
+sub started {
+	my ($client) = @_;
+
+	my $s = \%Plugins::UPnPPlayer::State::S;
+	return unless $s->{starting} && $client;
+	return if Plugins::UPnPPlayer::State::liveMode($client) eq 'stop';
+
+	$s->{starting} = 0;
+	Slim::Utils::Timers::killTimers(__PACKAGE__, \&_startBackstop);
+
+	return unless $s->{owned} && length $s->{nextUri};
+	return if Plugins::UPnPPlayer::State::queuedIsOurs($client, $s->{nextUri});
+
+	$log->info("track started: queuing next $s->{nextUri}");
+	local $Plugins::UPnPPlayer::State::BUSY = 1;
+	$client->execute(['playlist', 'addtracks', 'listRef', [$s->{nextUri}]]);
+}
+
+sub _startBackstop { started(Plugins::UPnPPlayer::State::targetClient()) }
 
 sub _setNextAVTransportURI {
 	my ($client, $args) = @_;
@@ -140,6 +169,11 @@ sub _setNextAVTransportURI {
 
 	$s->{nextUri}        = $uri;
 	$s->{numberOfTracks} = 2;
+
+	if ($s->{starting}) {
+		$log->info('current track not started yet: next track is queued when it starts');
+		return {};
+	}
 
 	my $q = Plugins::UPnPPlayer::State::queuedIndex($client, $old);
 	local $Plugins::UPnPPlayer::State::BUSY = 1;
@@ -193,6 +227,8 @@ sub _seek {
 
 sub _next {
 	my ($client) = @_;
+
+	started($client);
 
 	my $s = \%Plugins::UPnPPlayer::State::S;
 	if (length $s->{nextUri}) {

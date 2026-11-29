@@ -71,7 +71,7 @@ sub initPlugin {
 
 	Plugins::UPnPPlayer::Renderer->start;
 
-	$log->info('UPnPPlayer 0.1.10 (Perl) initialised, UDN=' . $prefs->get('udn'));
+	$log->info('UPnPPlayer 0.1.11 (Perl) initialised, UDN=' . $prefs->get('udn'));
 
 	return 1;
 }

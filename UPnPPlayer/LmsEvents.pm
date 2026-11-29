@@ -68,7 +68,7 @@ sub handle {
 
 	if ($s->{owned}) {
 		my ($rekeyFrom, $advanced);
-		if (length $url && $url ne $s->{currentUri}) {
+		if (length $url && $url ne $s->{currentUri} && $mode ne 'stop') {
 			if (length $s->{nextUri}) {
 				$log->info("native gapless advance detected: now playing queued next track $url");
 				$rekeyFrom = $s->{nextUri};
@@ -100,10 +100,11 @@ sub handle {
 	_endPulseEarly($client, $mode);
 
 	if ($event eq 'playlist') {
-		if ($sub eq 'newsong') { _notify($mode) }
-		elsif ($sub eq 'stop' && $mode eq 'stop') {
-			Plugins::UPnPPlayer::GENA::notifyAll(av => 0, oh => 1);
+		if ($sub eq 'newsong') {
+			Plugins::UPnPPlayer::AVTransport::started($client);
+			_notify($mode);
 		}
+		elsif ($sub eq 'stop' && $mode eq 'stop') { _notify($mode) }
 		return;
 	}
 

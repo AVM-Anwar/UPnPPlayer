@@ -30,6 +30,7 @@ sub resetState {
 		numberOfTracks => 1,
 		currentTrack   => 1,
 		seeking        => 0,
+		starting       => 0,
 	);
 }
 

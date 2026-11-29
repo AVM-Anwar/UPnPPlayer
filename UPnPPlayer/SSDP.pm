@@ -31,7 +31,7 @@ my $PORT     = 1900;
 my $ALIVE    = 840;
 my $MAX_AGE  = 1800;
 my $DEVTYPE  = 'urn:schemas-upnp-org:device:MediaRenderer:1';
-my $SERVER   = 'LMS UPnPPlayer/0.1.9 UPnP/1.0';
+my $SERVER   = 'LMS UPnPPlayer/0.1.10 UPnP/1.0';
 
 my ($sock, $ip, $httpPort, $openHome);
 my %seen;

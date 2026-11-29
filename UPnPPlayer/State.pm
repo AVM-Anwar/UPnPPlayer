@@ -13,6 +13,7 @@ use Slim::Player::Client;
 use Slim::Player::Source;
 use Slim::Player::Playlist;
 use Slim::Music::Info;
+use Scalar::Util qw(blessed);
 
 my $log  = logger('plugin.upnpplayer');
 my $prefs = preferences('plugin.upnpplayer');
@@ -108,8 +109,12 @@ sub liveMode {
 }
 
 sub liveUrl {
-	my $client = shift;
-	return (eval { Slim::Player::Playlist::url($client) } // '');
+	my ($client, $index) = @_;
+	my $t = eval { Slim::Player::Playlist::track($client, $index) };
+	return '' unless defined $t;
+	return $t unless blessed $t;
+	my $r = eval { $t->can('redir') && $t->redir };
+	return (defined $r && length $r) ? $r : ($t->url // '');
 }
 
 sub livePosition {
@@ -198,7 +203,7 @@ sub queuedIndex {
 	my $n = eval { Slim::Player::Playlist::count($client) } || 0;
 	my $i = liveIndex($client);
 	return -1 unless $n == $i + 2;
-	return ((eval { Slim::Player::Playlist::url($client, $i + 1) } // '') eq $uri) ? $i + 1 : -1;
+	return (liveUrl($client, $i + 1) eq $uri) ? $i + 1 : -1;
 }
 
 sub queuedIsOurs { return queuedIndex(@_) >= 0 ? 1 : 0 }

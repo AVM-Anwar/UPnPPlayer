@@ -1,0 +1,83 @@
+package Plugins::UPnPPlayer::Plugin;
+# UPnPPlayer: prefs, startup, shutdown.
+
+use strict;
+use warnings;
+
+use base qw(Slim::Plugin::Base);
+
+use Slim::Utils::Log;
+use Slim::Utils::Prefs;
+
+use Plugins::UPnPPlayer::Util qw(generateUuid);
+use Plugins::UPnPPlayer::State;
+use Plugins::UPnPPlayer::Renderer;
+use Plugins::UPnPPlayer::LmsEvents;
+use Plugins::UPnPPlayer::RemoteMetadata;
+use Plugins::UPnPPlayer::Settings;
+
+our $log = Slim::Utils::Log->addLogCategory({
+	'category'     => 'plugin.upnpplayer',
+	'defaultLevel' => 'INFO',
+	'description'  => 'PLUGIN_UPNPPLAYER',
+});
+
+our $prefs = preferences('plugin.upnpplayer');
+
+$prefs->init({
+	udn          => undef,
+	friendlyName => 'LMS UPnP Player',
+
+	targetPlayer => 'auto',
+
+	httpPort  => 8200,
+	eventPort => 8201,
+
+	bindIp => '',
+
+	clearPlaylistOnDisconnect => 0,
+
+	openHome          => 0,
+	fullProtocolInfo  => 0,
+	quietWhilePlaying => 0,
+});
+
+$prefs->setValidate({ validator => 'intlimit', low => 1024, high => 65535 }, qw(httpPort eventPort));
+$prefs->setValidate(sub { defined $_[1] && $_[1] =~ /^(?:\d{1,3}(?:\.\d{1,3}){3})?$/ }, 'bindIp');
+
+sub getDisplayName { 'PLUGIN_UPNPPLAYER' }
+
+sub initPlugin {
+	my $class = shift;
+	$class->SUPER::initPlugin(@_);
+
+	if (main::WEBUI) {
+		Plugins::UPnPPlayer::Settings->new;
+	}
+
+	if (!$prefs->get('udn')) {
+		$prefs->set('udn', 'uuid:' . generateUuid());
+	}
+
+
+	$prefs->setChange(sub { Plugins::UPnPPlayer::Renderer->scheduleRestart },
+		qw(udn friendlyName targetPlayer httpPort eventPort bindIp openHome fullProtocolInfo));
+
+	Plugins::UPnPPlayer::RemoteMetadata->init;
+	Plugins::UPnPPlayer::LmsEvents->init;
+	Plugins::UPnPPlayer::Renderer->init;
+
+	Plugins::UPnPPlayer::Renderer->start;
+
+	$log->info('UPnPPlayer 0.1.9 (Perl) initialised, UDN=' . $prefs->get('udn'));
+
+	return 1;
+}
+
+sub shutdownPlugin {
+	my $class = shift;
+	Plugins::UPnPPlayer::Renderer->shutdown;
+	Plugins::UPnPPlayer::LmsEvents->shutdown;
+}
+
+1;

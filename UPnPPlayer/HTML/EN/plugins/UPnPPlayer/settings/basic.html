@@ -1,0 +1,61 @@
+[% PROCESS settings/header.html %]
+
+	[% WRAPPER setting title="PLUGIN_UPNPPLAYER_STATUS" desc="PLUGIN_UPNPPLAYER_STATUS_DESC" %]
+		<b>[% IF upnpRunning %][% "PLUGIN_UPNPPLAYER_STATUS_RUNNING" | string %][% ELSE %][% "PLUGIN_UPNPPLAYER_STATUS_WAITING" | string %][% END %]</b>
+	[% END %]
+
+	[% WRAPPER setting title="PLUGIN_UPNPPLAYER_FRIENDLY_NAME" desc="PLUGIN_UPNPPLAYER_FRIENDLY_NAME_DESC" %]
+		<input type="text" name="pref_friendlyName" value="[% prefs.pref_friendlyName | html %]">
+	[% END %]
+
+	[% WRAPPER setting title="PLUGIN_UPNPPLAYER_TARGET_PLAYER" desc="PLUGIN_UPNPPLAYER_TARGET_PLAYER_DESC" %]
+		<select name="pref_targetPlayer">
+			<option value="auto" [% IF prefs.pref_targetPlayer == 'auto' %] selected [% END %]>[% "PLUGIN_UPNPPLAYER_TARGET_AUTO" | string %]</option>
+			[% FOREACH p IN playerList %]
+				<option value="[% p.mac | html %]" [% IF prefs.pref_targetPlayer == p.mac %] selected [% END %]>[% p.name | html %] ([% p.mac | html %])</option>
+			[% END %]
+		</select>
+	[% END %]
+
+	[% WRAPPER setting title="PLUGIN_UPNPPLAYER_HTTP_PORT" desc="PLUGIN_UPNPPLAYER_HTTP_PORT_DESC" %]
+		<input type="text" size="6" name="pref_httpPort" value="[% prefs.pref_httpPort | html %]">
+	[% END %]
+
+	[% WRAPPER setting title="PLUGIN_UPNPPLAYER_EVENT_PORT" desc="PLUGIN_UPNPPLAYER_EVENT_PORT_DESC" %]
+		<input type="text" size="6" name="pref_eventPort" value="[% prefs.pref_eventPort | html %]">
+	[% END %]
+
+	[% WRAPPER setting title="PLUGIN_UPNPPLAYER_BIND_IP" desc="PLUGIN_UPNPPLAYER_BIND_IP_DESC" %]
+		<input type="text" size="16" name="pref_bindIp" value="[% prefs.pref_bindIp | html %]">
+	[% END %]
+
+	[% WRAPPER setting title="PLUGIN_UPNPPLAYER_CLEAR_ON_DISCONNECT" desc="PLUGIN_UPNPPLAYER_CLEAR_ON_DISCONNECT_DESC" %] &nbsp;
+		<input name="pref_clearPlaylistOnDisconnect" type="checkbox" [% IF prefs.pref_clearPlaylistOnDisconnect %] checked [% END %]>
+	[% END %]
+
+	[% WRAPPER setting title="PLUGIN_UPNPPLAYER_OPENHOME" desc="PLUGIN_UPNPPLAYER_OPENHOME_DESC" %] &nbsp;
+		<input name="pref_openHome" type="checkbox" [% IF prefs.pref_openHome %] checked [% END %]>
+	[% END %]
+
+	[% WRAPPER setting title="PLUGIN_UPNPPLAYER_FULL_PROTOCOL_INFO" desc="PLUGIN_UPNPPLAYER_FULL_PROTOCOL_INFO_DESC" %] &nbsp;
+		<input name="pref_fullProtocolInfo" type="checkbox" [% IF prefs.pref_fullProtocolInfo %] checked [% END %]>
+	[% END %]
+
+	[% WRAPPER setting title="PLUGIN_UPNPPLAYER_QUIET_WHILE_PLAYING" desc="PLUGIN_UPNPPLAYER_QUIET_WHILE_PLAYING_DESC" %] &nbsp;
+		<input name="pref_quietWhilePlaying" type="checkbox" [% IF prefs.pref_quietWhilePlaying %] checked [% END %]>
+	[% END %]
+
+	[% WRAPPER setting title="PLUGIN_UPNPPLAYER_UDN" desc="PLUGIN_UPNPPLAYER_UDN_DESC" %]
+		<code>[% currentUdn | html %]</code>
+		<br><br>
+		<input type="submit" name="regenUdn" value="[% 'PLUGIN_UPNPPLAYER_REGEN_UDN' | string %]">
+		[% IF udnRegenerated %]
+			<br><br><b>[% 'PLUGIN_UPNPPLAYER_UDN_REGENERATED' | string %]</b>
+		[% END %]
+	[% END %]
+
+	[% WRAPPER setting title="PLUGIN_UPNPPLAYER_LOGGING" desc="PLUGIN_UPNPPLAYER_LOGGING_DESC" %]
+		<a href="[% webroot %]settings/server/debugging.html" target="_blank">[% "PLUGIN_UPNPPLAYER_LOGGING" | string %]</a>
+	[% END %]
+
+[% PROCESS settings/footer.html %]

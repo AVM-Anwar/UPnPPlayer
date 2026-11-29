@@ -1,0 +1,95 @@
+PLUGIN_UPNPPLAYER
+	EN	UPnP Player
+
+PLUGIN_UPNPPLAYER_DESC
+	EN	Expose an LMS player (SqueezeLite and others) as a UPnP/DLNA MediaRenderer, optionally with OpenHome. For JPLAY, mConnect, BubbleUPnP and other UPnP control points. Direct secured TIDAL & Qobuz streaming without proxy. Pure Perl, any platform.
+
+PLUGIN_UPNPPLAYER_SETTINGS
+	EN	UPnP Player Settings
+
+PLUGIN_UPNPPLAYER_STATUS
+	EN	Status
+
+PLUGIN_UPNPPLAYER_STATUS_DESC
+	EN	Whether this server is currently announcing the renderer on the network.
+
+PLUGIN_UPNPPLAYER_STATUS_RUNNING
+	EN	Running -- visible to UPnP control points
+
+PLUGIN_UPNPPLAYER_STATUS_WAITING
+	EN	Not running -- waiting for the target player to connect (or check the server log)
+
+PLUGIN_UPNPPLAYER_FRIENDLY_NAME
+	EN	UPnP Device Name
+
+PLUGIN_UPNPPLAYER_FRIENDLY_NAME_DESC
+	EN	The name JPLAY / other UPnP control points will show for this renderer.
+
+PLUGIN_UPNPPLAYER_TARGET_PLAYER
+	EN	Player to Control
+
+PLUGIN_UPNPPLAYER_TARGET_PLAYER_DESC
+	EN	The LMS player the UPnP controller plays on. "Automatic" picks the player running on this machine (a local SqueezeLite), or the only player connected, and keeps following it when its display name changes. With several players and none on this machine, choose one here. The UPnP device is only announced while this player is connected.
+
+PLUGIN_UPNPPLAYER_TARGET_AUTO
+	EN	Automatic (player on this machine)
+
+PLUGIN_UPNPPLAYER_HTTP_PORT
+	EN	HTTP Port
+
+PLUGIN_UPNPPLAYER_HTTP_PORT_DESC
+	EN	TCP port for the device description and UPnP control (default 8200). Change only if this port is already in use on this machine.
+
+PLUGIN_UPNPPLAYER_EVENT_PORT
+	EN	Event Port
+
+PLUGIN_UPNPPLAYER_EVENT_PORT_DESC
+	EN	TCP port for GENA SUBSCRIBE/UNSUBSCRIBE (default 8201). Change only if this port is already in use on this machine.
+
+PLUGIN_UPNPPLAYER_BIND_IP
+	EN	Advertise IP Address
+
+PLUGIN_UPNPPLAYER_BIND_IP_DESC
+	EN	Leave empty to use this server's own address. Set it only on a machine with several network adapters (Wi-Fi + Ethernet, VPN, virtual switch) when control points cannot find the renderer: it pins both the address announced to the network and the adapter discovery traffic leaves through.
+
+PLUGIN_UPNPPLAYER_CLEAR_ON_DISCONNECT
+	EN	Clear Playlist on Disconnect
+
+PLUGIN_UPNPPLAYER_CLEAR_ON_DISCONNECT_DESC
+	EN	Off by default. When on: as soon as the last UPnP controller unsubscribes, the player's LMS playlist is cleared (only if this plugin queued it), which also stops the music. Many controllers unsubscribe whenever their app goes to the background, so leave this off unless you want playback to end with the app.
+
+PLUGIN_UPNPPLAYER_UDN
+	EN	Device Identity (UDN)
+
+PLUGIN_UPNPPLAYER_UDN_DESC
+	EN	The unique identifier JPLAY / other UPnP control points use to tell this renderer apart from every other one on the network. It persists across restarts by design -- but if this machine's whole LMS install was set up by cloning another machine (disk image, backup restore, etc.) it was copied along with everything else, so both machines announce the exact same identity. Symptom: a UPnP control point can only ever see one of the two renderers, no matter how different their names or IP addresses are. If that is happening, click Regenerate UDN on every machine except one.
+
+PLUGIN_UPNPPLAYER_REGEN_UDN
+	EN	Regenerate UDN
+
+PLUGIN_UPNPPLAYER_UDN_REGENERATED
+	EN	A new device identity was generated and the endpoint restarted. Your UPnP control point may need a manual rescan to see this renderer under its new identity.
+
+PLUGIN_UPNPPLAYER_LOGGING
+	EN	Logging settings
+
+PLUGIN_UPNPPLAYER_LOGGING_DESC
+	EN	This plugin logs to the normal LMS server log under the category plugin.upnpplayer. Set that category to DEBUG on the Logging page for per-request detail (control point polls, notification fan-out), then read Server Log.
+
+PLUGIN_UPNPPLAYER_OPENHOME
+	EN	OpenHome
+
+PLUGIN_UPNPPLAYER_OPENHOME_DESC
+	EN	Also offer the OpenHome services (Product, Playlist, Info, Time, Volume) for control points that use them, such as BubbleUPnP/BubbleDS, Linn Kazoo and Lumin. The playlist is then kept by this plugin (up to 1000 tracks, remembered across restarts) and keeps playing when the control point is closed. Off: UPnP AV only. Changing this restarts the endpoint; a control point may need a rescan.
+
+PLUGIN_UPNPPLAYER_FULL_PROTOCOL_INFO
+	EN	Full Format List
+
+PLUGIN_UPNPPLAYER_FULL_PROTOCOL_INFO_DESC
+	EN	Off: the renderer tells control points it accepts FLAC, WAV and MP3 -- the short list JPLAY was confirmed with. On: it also lists AIFF, PCM, MP4/AAC, Ogg and DSD, for a control point that otherwise refuses or converts those formats. Turn it off again if JPLAY stops showing play controls. Changing this restarts the endpoint.
+
+PLUGIN_UPNPPLAYER_QUIET_WHILE_PLAYING
+	EN	No Discovery Replies While Playing
+
+PLUGIN_UPNPPLAYER_QUIET_WHILE_PLAYING_DESC
+	EN	On: discovery searches from control points are not answered while a track is playing, to keep network activity on the music machine to a minimum. A control point started during playback then finds the renderer only once playback pauses or stops (one already connected is not affected).

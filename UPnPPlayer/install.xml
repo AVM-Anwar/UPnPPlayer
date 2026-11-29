@@ -1,0 +1,19 @@
+<?xml version="1.0" standalone="yes"?>
+<extension>
+	<name>PLUGIN_UPNPPLAYER</name>
+	<description>PLUGIN_UPNPPLAYER_DESC</description>
+	<defaultState>enabled</defaultState>
+	<creator>Anwar Ali of AA Audio</creator>
+	<homepageURL>https://aa-audio.com.my/</homepageURL>
+	<icon>plugins/UPnPPlayer/html/images/LogoAA.jpg</icon>
+	<id>c39b47f1-0f63-42db-8c15-e61c876f33cd</id>
+	<version>0.1.9</version>
+	<module>Plugins::UPnPPlayer::Plugin</module>
+	<optionsURL>plugins/UPnPPlayer/settings/basic.html</optionsURL>
+	<category>utilities</category>
+	<targetApplication>
+		<id>Lyrion Music Server</id>
+		<minVersion>9.0.0</minVersion>
+		<maxVersion>*</maxVersion>
+	</targetApplication>
+</extension>

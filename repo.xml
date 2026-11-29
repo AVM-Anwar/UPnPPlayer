@@ -4,14 +4,14 @@
     <title lang="EN">UPnP Player by AA Audio</title>
   </details>
   <plugins>
-    <plugin name="UPnPPlayer" version="0.1.9" minTarget="9.0" maxTarget="*">
+    <plugin name="UPnPPlayer" version="0.1.10" minTarget="9.0" maxTarget="*">
       <title lang="EN">UPnP Player</title>
       <desc lang="EN">Expose an LMS player (SqueezeLite and others) as a UPnP/DLNA MediaRenderer, optionally with OpenHome. For JPLAY, mConnect, BubbleUPnP and other UPnP control points. Direct secured TIDAL &amp; Qobuz streaming without proxy. Pure Perl, any platform.</desc>
-      <changes lang="EN">First public release.</changes>
+      <changes lang="EN">UPnP AV: control points such as BubbleUPnP now follow gapless track changes when the stream URL redirects (e.g. Tidal through BubbleUPnP).</changes>
       <category>tools</category>
       <icon>https://raw.githubusercontent.com/AVM-Anwar/UPnPPlayer/main/UPnPPlayer/images/icon.png</icon>
-      <url>https://github.com/AVM-Anwar/UPnPPlayer/releases/download/v0.1.9/UPnPPlayer-0.1.9.zip</url>
-      <sha>dd438c1d981219f203c0cdecd3f435bc4035c79c</sha>
+      <url>https://github.com/AVM-Anwar/UPnPPlayer/releases/download/v0.1.10/UPnPPlayer-0.1.10.zip</url>
+      <sha>380b45bcb1861288dd978c9daf4083fa2416352d</sha>
       <creator>Anwar Ali of AA Audio</creator>
       <link>https://github.com/AVM-Anwar/UPnPPlayer</link>
     </plugin>

@@ -1,4 +1,6 @@
 package Plugins::UPnPPlayer::GENA;
+# © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio.
+# All rights reserved. Free for personal, non-commercial use.
 # SUBSCRIBE/UNSUBSCRIBE + NOTIFY. JPLAY gets its first NOTIFY before the SUBSCRIBE
 
 use strict;

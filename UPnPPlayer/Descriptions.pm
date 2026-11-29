@@ -1,4 +1,6 @@
 package Plugins::UPnPPlayer::Descriptions;
+# © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio.
+# All rights reserved. Free for personal, non-commercial use.
 # Device description + SCPDs. Every argument names its related state variable:
 
 use strict;

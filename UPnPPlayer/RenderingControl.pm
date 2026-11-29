@@ -1,4 +1,6 @@
 package Plugins::UPnPPlayer::RenderingControl;
+# © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio.
+# All rights reserved. Free for personal, non-commercial use.
 # RenderingControl:1 volume/mute (LMS volume is already 0-100).
 
 use strict;

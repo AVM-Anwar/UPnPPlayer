@@ -1,4 +1,6 @@
 package Plugins::UPnPPlayer::AVTransport;
+# © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio.
+# All rights reserved. Free for personal, non-commercial use.
 # AVTransport:1 SOAP actions -> LMS commands. State is committed BEFORE commands run (see README).
 
 use strict;

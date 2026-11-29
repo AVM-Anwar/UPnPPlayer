@@ -1,4 +1,6 @@
 package Plugins::UPnPPlayer::OpenHome;
+# © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio.
+# All rights reserved. Free for personal, non-commercial use.
 # OpenHome Product / Playlist / Info / Time / Volume. The plugin holds the
 
 use strict;

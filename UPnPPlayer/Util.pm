@@ -1,4 +1,6 @@
 package Plugins::UPnPPlayer::Util;
+# © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio.
+# All rights reserved. Free for personal, non-commercial use.
 # Helpers. Request parsing works on UTF-8 bytes; decode only small fields (faster).
 
 use strict;

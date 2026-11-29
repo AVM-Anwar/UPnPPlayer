@@ -1,4 +1,6 @@
 package Plugins::UPnPPlayer::Settings;
+# © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio.
+# All rights reserved. Free for personal, non-commercial use.
 # Settings page. Pref changes restart the endpoint (hooked in Plugin.pm).
 
 use strict;

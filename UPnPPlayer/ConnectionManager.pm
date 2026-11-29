@@ -1,4 +1,6 @@
 package Plugins::UPnPPlayer::ConnectionManager;
+# © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio.
+# All rights reserved. Free for personal, non-commercial use.
 # ConnectionManager:1. The short sink list is the default: widening it broke JPLAY eventing.
 
 use strict;

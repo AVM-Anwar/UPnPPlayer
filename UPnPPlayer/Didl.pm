@@ -1,4 +1,6 @@
 package Plugins::UPnPPlayer::Didl;
+# © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio.
+# All rights reserved. Free for personal, non-commercial use.
 # DIDL-Lite parse (UTF-8 bytes, or characters already decoded) and build.
 
 use strict;

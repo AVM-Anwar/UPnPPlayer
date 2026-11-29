@@ -1,6 +1,6 @@
 # UPnPPlayer for Lyrion Music Server
 
-Version 0.1.10 · © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio. All rights reserved. Free for personal, non-commercial use.
+Version 0.1.11 · © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio. All rights reserved. Free for personal, non-commercial use.
 
 UPnPPlayer makes a player connected to Lyrion Music Server (LMS) appear on your network as a UPnP/DLNA
 MediaRenderer, optionally with OpenHome. A UPnP control point such as JPLAY, mConnect or BubbleUPnP can then
@@ -108,7 +108,6 @@ every poll from the control point.
 | The control point does not list the renderer | Firewall (UDP 1900, TCP 8200/8201); on a machine with several adapters set *Advertise IP Address*; Docker needs host networking. The log shows `M-SEARCH from ... answered` when a search arrives. |
 | The renderer is listed but will not play | The log line `GENA SUBSCRIBE accepted ... user-agent="..." eventing=...` shows how the control point was recognised. Include it in a report. |
 | Music stops when the control point app is closed | Expected with OpenHome off and a control point that drives playback itself. Turn OpenHome on if the control point supports it, and leave *Clear Playlist on Disconnect* off. |
-| A short silence at gapless track changes with SqueezeLite on Windows | A SqueezeLite issue in its PortAudio output (the default on Windows), not in this plugin: SqueezeLite's debug log shows `pad with silence` at the same moment as `track start`. Its ALSA and PulseAudio outputs are not affected. |
 | `slow handler (... ms, event loop was blocked)` in the log | A request took more than 50 ms inside LMS. Include the line in a report. |
 
 ## How it stays out of the way of playback

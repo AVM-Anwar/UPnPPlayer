@@ -1,7 +1,9 @@
 package Plugins::UPnPPlayer::Renderer;
-# © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio.
-# All rights reserved. Free for personal, non-commercial use.
-# Lifecycle: starts on target-player connect; never stopped by player churn.
+# © 2026 The Optimization Expert PLT, registration no. 201704000244, trading as AA Audio.
+# Licensed under the GNU General Public License version 2 (GPL-2.0); see LICENSE.txt.
+#
+# Starts and stops the renderer as a whole (web server, OpenHome, discovery) once the target player has connected.
+# Restarts it when a setting or the LAN address changes; other players connecting or leaving do not stop it.
 
 use strict;
 use warnings;
@@ -28,6 +30,7 @@ my $running;
 my $clientSubscribed;
 my $ip = '';
 
+# watches for players connecting
 sub init {
 	my $class = shift;
 	return if $clientSubscribed++;
@@ -35,6 +38,7 @@ sub init {
 	$log->info('watching LMS client connect events');
 }
 
+# starts the renderer when the target player connects
 sub _onClientEvent {
 	my $request = shift;
 	return if $running;
@@ -49,8 +53,10 @@ sub _onClientEvent {
 	__PACKAGE__->start;
 }
 
+# true while the renderer is running
 sub running { return $running ? 1 : 0 }
 
+# LAN IPv4 address to advertise (the setting, else LMS's address)
 sub _lanIp {
 	my $want = $prefs->get('bindIp');
 	return $want if $want && $want =~ /^\d{1,3}(?:\.\d{1,3}){3}$/;
@@ -61,16 +67,19 @@ sub _lanIp {
 	return undef;
 }
 
+# starts HTTP, OpenHome and SSDP for the target player
 sub start {
 	my $class = shift;
 	return 1 if $running;
 
+	# no target player yet: starts later, when it connects
 	if (!Plugins::UPnPPlayer::State::resolveTarget()) {
 		$log->info('No target player connected yet -- not advertising (starts automatically once it connects; '
 			. 'with several players connected and none on this machine, pick one in the plugin settings)');
 		return 0;
 	}
 
+	# the LAN address to advertise
 	$ip = _lanIp();
 	if (!$ip) {
 		$log->error('Could not determine this server\'s LAN IPv4 address -- set "Advertise IP" in the plugin settings');
@@ -81,6 +90,7 @@ sub start {
 	my $eventPort = $prefs->get('eventPort') || 8201;
 	my $openHome  = $prefs->get('openHome') ? 1 : 0;
 
+	# start the web server, OpenHome and discovery; undo what started if one fails
 	Plugins::UPnPPlayer::State::resetState();
 
 	if (!Plugins::UPnPPlayer::HTTPServer->start(
@@ -105,6 +115,7 @@ sub start {
 	return 1;
 }
 
+# stops SSDP, HTTP, events and OpenHome, and releases the playlist
 sub stop {
 	my $class = shift;
 	return unless $running;
@@ -120,20 +131,33 @@ sub stop {
 	$log->info('UPnP endpoint stopped');
 }
 
+# stops and starts the renderer
 sub restart {
 	my $class = shift;
 	$class->stop;
 	$class->start;
 }
 
+# while the settings page saves, a restart is noted and done once afterwards (restartIfNoted)
+our $SAVING;
+my $restartNoted;
+
+# restarts at once, or after the settings page has saved
 sub scheduleRestart {
 	my $class = shift;
-	Slim::Utils::Timers::killTimers(__PACKAGE__, \&_doRestart);
-	Slim::Utils::Timers::setTimer(__PACKAGE__, Time::HiRes::time() + 0.5, \&_doRestart);
+	if ($SAVING) { $restartNoted = 1; return }
+	$class->restart;
 }
 
-sub _doRestart { __PACKAGE__->restart }
+# restarts once if a setting changed during the save
+sub restartIfNoted {
+	my $class = shift;
+	return unless $restartNoted;
+	$restartNoted = 0;
+	$class->restart;
+}
 
+# restarts on the new address if the LAN address has changed
 sub refreshAddress {
 	return 0 unless $running;
 	my $now = _lanIp() or return 0;
@@ -144,15 +168,17 @@ sub refreshAddress {
 	return 1;
 }
 
+# folder of the plugin's images
 sub _imagesDir {
 	my $base = $INC{'Plugins/UPnPPlayer/Renderer.pm'} or return undef;
 	$base =~ s{[^/\\]+$}{images};
 	return $base;
 }
 
+# stops watching players and stops the renderer
 sub shutdown {
 	my $class = shift;
-	Slim::Utils::Timers::killTimers(__PACKAGE__, \&_doRestart);
+	$restartNoted = 0;
 	if ($clientSubscribed) {
 		Slim::Control::Request::unsubscribe(\&_onClientEvent);
 		$clientSubscribed = 0;

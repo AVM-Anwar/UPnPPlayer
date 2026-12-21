@@ -1,7 +1,9 @@
 package Plugins::UPnPPlayer::Descriptions;
-# © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio.
-# All rights reserved. Free for personal, non-commercial use.
-# Device description + SCPDs. Every argument names its related state variable:
+# © 2026 The Optimization Expert PLT, registration no. 201704000244, trading as AA Audio.
+# Licensed under the GNU General Public License version 2 (GPL-2.0); see LICENSE.txt.
+#
+# Builds the device description controllers read on discovery, and the description of each service and its actions.
+# Lists the UPnP AV services, plus the OpenHome services when OpenHome is switched on.
 
 use strict;
 use warnings;
@@ -14,17 +16,21 @@ our @AV_SERVICES = qw(AVTransport RenderingControl ConnectionManager);
 our @OH_SERVICES = qw(Product Playlist Info Time Volume);
 my %IS_OH = map { $_ => 1 } @OH_SERVICES;
 
+# true for an OpenHome service name
 sub isOpenHome { return $IS_OH{ $_[0] // '' } ? 1 : 0 }
 
+# service type URN
 sub serviceUrn {
 	my $name = shift;
 	return $IS_OH{$name} ? "urn:av-openhome-org:service:$name:1" : "urn:schemas-upnp-org:service:$name:1";
 }
 
+# builds a service description and records each action's output order
 sub _scpd {
 	my ($service, $actions, $vars) = @_;
 
 	my $actionsXml = '';
+	# each action with its arguments; the output argument order is kept for replies
 	for my $a (@$actions) {
 		my ($name, $args) = @$a;
 		my $argsXml = '';
@@ -40,6 +46,7 @@ sub _scpd {
 	}
 
 	my $svXml = '';
+	# each state variable, with its allowed values or range
 	for my $sv (@{ $vars || [] }) {
 		my ($name, $type, $o) = @$sv;
 		$o ||= {};
@@ -75,6 +82,7 @@ my %BUILDER = (
 
 my %SCPD;
 
+# service description, built once
 sub scpd {
 	my $service = shift;
 	return $SCPD{$service} ||= do {
@@ -83,12 +91,14 @@ sub scpd {
 	};
 }
 
+# output argument order of an action
 sub outOrder {
 	my ($service, $action) = @_;
 	scpd($service) unless $ACTION_OUT_ORDER{$service};
 	return $ACTION_OUT_ORDER{$service} && $ACTION_OUT_ORDER{$service}{$action};
 }
 
+# AVTransport service description
 sub _avTransport {
 	my $I = 'InstanceID:in:A_ARG_TYPE_InstanceID';
 	return _scpd('AVTransport',
@@ -144,6 +154,7 @@ sub _avTransport {
 	);
 }
 
+# RenderingControl service description
 sub _renderingControl {
 	my $I = 'InstanceID:in:A_ARG_TYPE_InstanceID';
 	my $C = 'Channel:in:A_ARG_TYPE_Channel';
@@ -168,6 +179,7 @@ sub _renderingControl {
 	);
 }
 
+# ConnectionManager service description
 sub _connectionManager {
 	return _scpd('ConnectionManager',
 		[
@@ -190,9 +202,12 @@ sub _connectionManager {
 	);
 }
 
+# state variables that send events
 sub _ev { return map { [ $_->[0], $_->[1], { events => 1, ($_->[2] ? (values => $_->[2]) : ()) } ] } @_ }
+# state variables that do not send events
 sub _nv { return map { [ $_->[0], $_->[1] ] } @_ }
 
+# OpenHome Playlist service description
 sub _ohPlaylist {
 	return _scpd('Playlist',
 		[
@@ -223,6 +238,7 @@ sub _ohPlaylist {
 	);
 }
 
+# OpenHome Product service description
 sub _ohProduct {
 	return _scpd('Product',
 		[
@@ -248,6 +264,7 @@ sub _ohProduct {
 	);
 }
 
+# OpenHome Info service description
 sub _ohInfo {
 	return _scpd('Info',
 		[
@@ -265,6 +282,7 @@ sub _ohInfo {
 	);
 }
 
+# OpenHome Time service description
 sub _ohTime {
 	return _scpd('Time',
 		[ [ 'Time', ['TrackCount:out:TrackCount', 'Duration:out:Duration', 'Seconds:out:Seconds'] ] ],
@@ -272,6 +290,7 @@ sub _ohTime {
 	);
 }
 
+# OpenHome Volume service description
 sub _ohVolume {
 	return _scpd('Volume',
 		[
@@ -293,10 +312,12 @@ sub _ohVolume {
 	);
 }
 
+# device description XML
 sub deviceDescription {
 	my %a = @_;
 
 	my $services = '';
+	# one entry per service (OpenHome services only when switched on)
 	for my $name (@AV_SERVICES, ($a{openHome} ? @OH_SERVICES : ())) {
 		my $idNs = $IS_OH{$name} ? 'urn:av-openhome-org:serviceId' : 'urn:upnp-org:serviceId';
 		$services .= '<service>'
@@ -308,6 +329,7 @@ sub deviceDescription {
 			. '</service>';
 	}
 
+	# the device: name, maker, model, UDN, icons and services
 	return qq{<?xml version="1.0" encoding="UTF-8"?>\n}
 		. '<root xmlns="urn:schemas-upnp-org:device-1-0">'
 		. '<specVersion><major>1</major><minor>0</minor></specVersion>'
@@ -319,8 +341,9 @@ sub deviceDescription {
 		. '<modelName>UPnPPlayer</modelName>'
 		. '<modelDescription>LMS UPnP Endpoint to SqueezeLite</modelDescription>'
 		. '<UDN>' . xmlEscape($a{udn}) . '</UDN>'
-		. '<iconList><icon><mimetype>image/png</mimetype><width>128</width><height>128</height><depth>24</depth>'
-		. '<url>/upnpplayer/images/icon.png</url></icon></iconList>'
+		. '<iconList>'
+		. join('', map { "<icon><mimetype>image/png</mimetype><width>$_</width><height>$_</height><depth>32</depth><url>/upnpplayer/images/AA-icon-$_.png</url></icon>" } 335, 240, 120, 48)
+		. '</iconList>'
 		. "<serviceList>$services</serviceList>"
 		. '</device></root>';
 }

@@ -3,11 +3,12 @@
 	<name>PLUGIN_UPNPPLAYER</name>
 	<description>PLUGIN_UPNPPLAYER_DESC</description>
 	<defaultState>enabled</defaultState>
-	<creator>Anwar Ali of AA Audio</creator>
-	<homepageURL>https://aa-audio.com.my/</homepageURL>
-	<icon>plugins/UPnPPlayer/html/images/LogoAA.jpg</icon>
+	<creator>AA Audio</creator>
+	<email>info@aa-audio.com.my</email>
+	<homepageURL>https://aa-audio.com.my/lms-upnp-player/</homepageURL>
+	<icon>plugins/UPnPPlayer/html/images/AA-icon-120.png</icon>
 	<id>c39b47f1-0f63-42db-8c15-e61c876f33cd</id>
-	<version>0.1.11</version>
+	<version>0.2.0</version>
 	<module>Plugins::UPnPPlayer::Plugin</module>
 	<optionsURL>plugins/UPnPPlayer/settings/basic.html</optionsURL>
 	<category>utilities</category>

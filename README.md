@@ -1,6 +1,6 @@
 # UPnPPlayer for Lyrion Music Server
 
-Version 0.1.11 · © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio. All rights reserved. Free for personal, non-commercial use.
+Version 0.2.0 · © 2026 The Optimization Expert PLT, registration no. 201704000244, trading as AA Audio. Licensed under GPL-2.0.
 
 UPnPPlayer makes a player connected to Lyrion Music Server (LMS) appear on your network as a UPnP/DLNA
 MediaRenderer, optionally with OpenHome. A UPnP control point such as JPLAY, mConnect or BubbleUPnP can then
@@ -13,9 +13,8 @@ to run.
 
 This is an early release.
 
-- Tested with LMS 9.1.1 on Windows, with a SqueezeLite player.
-- Not yet tested on Linux, macOS, NAS systems or Docker. It uses only what LMS itself ships, so it is expected
-  to work there; reports are welcome.
+- Tested with LMS 9.1.1 on Windows and Arch Linux, with a SqueezeLite player.
+- Not yet tested on macOS, NAS systems or Docker. It uses only what LMS itself ships, so it is expected to work there.
 - Control points differ a great deal. If one does not work, see *Troubleshooting* and report what the log shows.
 
 ## Requirements
@@ -80,7 +79,6 @@ in the plugin settings.
 | Clear Playlist on Disconnect | Off by default. On: when the last control point unsubscribes, the player's playlist is cleared, which stops the music. Many control points unsubscribe when their app goes to the background. When LMS shuts down, a playlist set by a control point is always cleared, so it is not restored at the next start. |
 | OpenHome | Off by default. Adds the OpenHome services for control points that use them (see below). |
 | Full Format List | Off: the renderer says it accepts FLAC, WAV and MP3. On: also AIFF, PCM, MP4/AAC, Ogg and DSD. Turn on if a control point refuses or converts those formats. |
-| No Discovery Replies While Playing | Off by default. On: searches from control points are not answered during playback, to keep network activity low. |
 | Device Identity (UDN) | *Regenerate UDN* is for an LMS installation that was cloned from another machine. |
 
 ## UPnP AV and OpenHome
@@ -132,14 +130,15 @@ LMS runs in a single thread, so the plugin never waits for anything:
 ## Layout
 
 ```
-UPnPPlayer/     the plugin: install.xml, *.pm, strings.txt, HTML/, images/, LICENSE.md
+UPnPPlayer/     the plugin: install.xml, *.pm, strings.txt, HTML/, images/, LICENSE.txt
 repo.xml        the plugin repository file LMS reads
 ```
 
 ## License
 
-© 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio. All rights reserved. Free for personal, non-commercial use.
+© 2026 The Optimization Expert PLT, registration no. 201704000244, trading as AA Audio.
 
-Licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): free for personal and other
-non-commercial use. Any commercial use, including shipping it in or with a product, needs a separate
-licence from AA Audio: https://aa-audio.com.my/
+This program is free software; you can redistribute it and/or modify it under the terms of the
+GNU General Public License version 2 as published by the Free Software Foundation. It is distributed
+in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE.txt](LICENSE.txt) for the full text.

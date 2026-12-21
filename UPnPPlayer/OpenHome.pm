@@ -1,7 +1,9 @@
 package Plugins::UPnPPlayer::OpenHome;
-# © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio.
-# All rights reserved. Free for personal, non-commercial use.
-# OpenHome Product / Playlist / Info / Time / Volume. The plugin holds the
+# © 2026 The Optimization Expert PLT, registration no. 201704000244, trading as AA Audio.
+# Licensed under the GNU General Public License version 2 (GPL-2.0); see LICENSE.txt.
+#
+# OpenHome renderer (Product, Playlist, Info, Time, Volume) for controllers such as BubbleDS: holds the whole playlist
+# the controller sends, plays it on SqueezeLite one track at a time with the next one queued in LMS, and keeps it in a file.
 
 use strict;
 use warnings;
@@ -12,7 +14,6 @@ use Time::HiRes ();
 
 use Slim::Utils::Log;
 use Slim::Utils::Prefs;
-use Slim::Utils::Timers;
 
 use Plugins::UPnPPlayer::Util qw(xmlEscape xmlUnescape decodeText soapFault toBool);
 use Plugins::UPnPPlayer::State;
@@ -27,9 +28,6 @@ my $serverPrefs = preferences('server');
 use constant {
 	TRACKS_MAX  => 1000,
 	META_KEEP   => 32 * 1024,
-	SAVE_DELAY  => 2,
-	END_DELAY   => 0.5,
-	POST_DELAY  => 0.05,
 	FILE_NAME   => 'UPnPPlayer-OpenHome-Playlist.txt',
 	FILE_MAGIC  => 'UPNPPLAYER-OPENHOME-PLAYLIST 1',
 };
@@ -57,8 +55,7 @@ my ($dirty, $loaded, $posted, $lastAuto) = (0, 0, 0, 0);
 my $pendingStart = 0;
 our %EXPECT;
 
-use constant START_MAX => 5;
-
+# runs an LMS command; playlist commands are noted so their events are not taken for outside control
 sub _exec {
 	my ($client, @cmd) = @_;
 	if ($cmd[0] eq 'playlist') {
@@ -71,6 +68,7 @@ sub _exec {
 	$client->execute([@cmd]);
 }
 
+# true if an LMS playlist event came from the plugin's own command
 sub _expected {
 	my $e = $EXPECT{ $_[0] } or return 0;
 	return 0 unless $e->[0] > 0 && time() - $e->[1] <= 5;
@@ -78,11 +76,15 @@ sub _expected {
 	return 1;
 }
 
+# true when OpenHome is switched on
 sub enabled { return $prefs->get('openHome') ? 1 : 0 }
+# true while the OpenHome playlist drives playback
 sub active  { return $active }
 
+# true/false text
 sub _b { return $_[0] ? 'true' : 'false' }
 
+# list position of a track id, -1 if not found
 sub _index {
 	my $id = shift or return -1;
 	if (!$posValid) {
@@ -92,8 +94,10 @@ sub _index {
 	return $POS{$id} // -1;
 }
 
+# the list changed: positions rebuilt, token raised
 sub _changed { $posValid = 0; $token++ }
 
+# id of the track after this one (shuffle, repeat), 0 if none
 sub _nextAfter {
 	my $id = shift;
 	return 0 unless @LIST;
@@ -108,6 +112,7 @@ sub _nextAfter {
 	return $repeat ? $LIST[0]{id} : 0;
 }
 
+# id of the track before this one (repeat), 0 if none
 sub _prevBefore {
 	my $i = _index(shift);
 	return $LIST[$i - 1]{id} if $i > 0;
@@ -115,6 +120,7 @@ sub _prevBefore {
 	return 0;
 }
 
+# playlist entry with its metadata and ReadList row
 sub _makeEntry {
 	my ($id, $uri, $rawMeta) = @_;
 
@@ -131,21 +137,32 @@ sub _makeEntry {
 	};
 }
 
+# parsed metadata of an entry (parsed once)
 sub _metaOf {
 	my $e = shift;
 	return $e->{m} ||= Plugins::UPnPPlayer::Didl::parse(xmlUnescape($e->{metaEsc}), $e->{uri});
 }
 
-sub _post {
-	return if $posted++;
-	Slim::Utils::Timers::setTimer(__PACKAGE__, Time::HiRes::time() + POST_DELAY, \&_doPost);
+# marks a change; sent as one event once the request or LMS event is handled (flush), no timer
+sub _post { $posted = 1 }
+
+# sends a marked change; saves the playlist when not playing
+sub flush {
+	_doPost() if $posted;
+	if ($dirty) {
+		my $client = Plugins::UPnPPlayer::State::targetClient();
+		_save() unless $client && Plugins::UPnPPlayer::State::liveMode($client) eq 'play';
+	}
 }
 
+# sends OpenHome events, unless a reply is waiting for the audio
 sub _doPost {
+	return if Plugins::UPnPPlayer::AVTransport::replyWaiting();
 	$posted = 0;
 	Plugins::UPnPPlayer::GENA::notifyAll(av => 0, oh => 1);
 }
 
+# removes the queued next track from LMS's playlist
 sub _dropQueued {
 	my ($client, $uri) = @_;
 	my $q = Plugins::UPnPPlayer::State::queuedIndex($client, $uri);
@@ -154,20 +171,22 @@ sub _dropQueued {
 	$client->execute(['playlist', 'delete', $q]);
 }
 
+# adds the next playlist track to LMS's playlist
 sub _queueNext {
 	my $client = shift;
 	return unless $active && $client;
-
 	return if $pendingStart;
 
 	my $s   = \%Plugins::UPnPPlayer::State::S;
 	my $old = $s->{nextUri};
 
+	# with shuffle, keep the track already picked
 	return if $shuffle && $queuedId && $queuedId != $currentId && _index($queuedId) >= 0;
 
 	my $n = _nextAfter($currentId);
 	my $i = _index($n);
 
+	# nothing comes next: remove any queued track
 	if ($i < 0) {
 		_dropQueued($client, $old);
 		$queuedId = 0;
@@ -176,6 +195,7 @@ sub _queueNext {
 	}
 	return if $n == $queuedId && length $old;
 
+	# replace the queued track in LMS with the next one
 	my $e = $LIST[$i];
 	my $m = _metaOf($e);
 
@@ -189,13 +209,14 @@ sub _queueNext {
 	_exec($client, 'playlist', 'addtracks', 'listRef', [$e->{uri}]);
 }
 
+# LMS's newsong: the track is playing, so the next one is added now (event-driven, no timer)
 sub _started {
 	return unless $pendingStart;
 	$pendingStart = 0;
-	Slim::Utils::Timers::killTimers(__PACKAGE__, \&_started);
 	_queueNext(Plugins::UPnPPlayer::State::targetClient());
 }
 
+# plays a playlist track from the start
 sub _start {
 	my ($client, $id) = @_;
 	my $i = _index($id);
@@ -205,6 +226,7 @@ sub _start {
 	my $m = _metaOf($e);
 	Plugins::UPnPPlayer::State::setMeta($e->{uri}, $m);
 
+	# the shared state now follows this track
 	my $s = \%Plugins::UPnPPlayer::State::S;
 	$s->{owned}          = 1;
 	$s->{currentUri}     = $e->{uri};
@@ -212,7 +234,9 @@ sub _start {
 	$s->{numberOfTracks} = scalar @LIST;
 	$s->{currentTrack}   = $i + 1;
 	$s->{seeking}        = 0;
+	$s->{newTrack}       = 1;
 
+	# OpenHome's own state
 	$currentId = $id;
 	$queuedId  = 0;
 	$active    = 1;
@@ -221,40 +245,44 @@ sub _start {
 
 	$log->info("OpenHome: playing playlist track $id: $e->{uri} (title=$m->{title})");
 
+	# clear LMS's playlist and play the track; the next one is queued once it plays
 	$pendingStart = 1;
-	Slim::Utils::Timers::killTimers(__PACKAGE__, \&_started);
-	Slim::Utils::Timers::killTimers(__PACKAGE__, \&_endCheck);
-	Slim::Utils::Timers::setTimer(__PACKAGE__, Time::HiRes::time() + START_MAX, \&_started);
 
 	_exec($client, 'playlist', 'clear');
 	_exec($client, 'playlist', 'play', $e->{uri}, $m->{title});
 	_markDirty();
 }
 
+# moves LMS on to the track already queued
 sub _skipToQueued {
 	my ($client, $id) = @_;
 	return 0 unless $active && $id && $id == $queuedId && $id != $currentId;
 	return 0 unless Plugins::UPnPPlayer::AVTransport::skipToQueued($client);
 
 	my $paused = Plugins::UPnPPlayer::State::liveMode($client) eq 'pause';
+	$Plugins::UPnPPlayer::State::S{newTrack} = 1;
 	$log->info("OpenHome: playing playlist track $id (already queued in LMS)");
 	_advanced($client);
 	$client->execute(['play']) if $paused;
 	return 1;
 }
 
+# plays the current track again from the start
 sub _restartCurrent {
 	my $client = shift;
 	return 0 unless $active && Plugins::UPnPPlayer::State::liveMode($client) ne 'stop';
 	my $paused = Plugins::UPnPPlayer::State::liveMode($client) eq 'pause';
+	$Plugins::UPnPPlayer::State::S{newTrack} = 1;
 	$client->execute(['playlist', 'index', '+0']);
 	$client->execute(['play']) if $paused;
 	return 1;
 }
 
+# follows LMS on to the next track and queues the one after
 sub _advanced {
 	my $client = shift;
 
+	# find the track LMS moved on to: the queued one, else the next one with the same address
 	my $i = _index($queuedId);
 	if ($i < 0) {
 		my $uri = $Plugins::UPnPPlayer::State::S{currentUri};
@@ -266,6 +294,7 @@ sub _advanced {
 	}
 
 	$queuedId = 0;
+	# not in the playlist: OpenHome lets go; else it becomes current and the next one is queued
 	if ($i < 0) {
 		$log->info('OpenHome: LMS moved on to a track that is not in the playlist');
 		$active = 0;
@@ -284,12 +313,14 @@ sub _advanced {
 	_post();
 }
 
+# LMS has moved on to the queued track
 sub onAdvance {
 	my $client = shift;
 	return unless $active;
 	_advanced($client);
 }
 
+# playback was started outside the playlist: OpenHome lets go
 sub _foreign {
 	return unless $active;
 	$log->info('OpenHome: playback was taken over outside the playlist');
@@ -299,6 +330,7 @@ sub _foreign {
 	_post();
 }
 
+# a UPnP AV track was loaded: OpenHome lets go
 sub onAvTransportUri {
 	return unless $active;
 	$pendingStart = 0;
@@ -308,14 +340,17 @@ sub onAvTransportUri {
 	_post();
 }
 
+# marks a stop by the user
 sub onUserStop { $userStop = 1 }
 
+# acts on an LMS event: track start, outside control, end of track
 sub onLmsEvent {
 	my ($client, $event, $sub, $mode) = @_;
 	return unless $loaded;
 
 	$userStop = 1 if $event eq 'stop' && $mode eq 'stop';
 
+	# a track started; a playlist change not made by the plugin takes over
 	if ($event eq 'playlist') {
 		if ($sub eq 'newsong') {
 			_started();
@@ -325,14 +360,13 @@ sub onLmsEvent {
 		}
 	}
 
-	if ($active && !$userStop && !$pendingStart && $event eq 'playlist' && $sub eq 'stop') {
-		Slim::Utils::Timers::killTimers(__PACKAGE__, \&_endCheck);
-		Slim::Utils::Timers::setTimer(__PACKAGE__, Time::HiRes::time() + END_DELAY, \&_endCheck);
-	}
+	# LMS's stop comes after a jump has already restarted, so only a real end finds mode stop
+	_endCheck() if $active && !$userStop && !$pendingStart && $event eq 'playlist' && $sub eq 'stop';
 
 	_save() if $dirty && $mode ne 'play';
 }
 
+# at the end of a track: starts the next one, or stops at the end of the list
 sub _endCheck {
 	return unless $active && !$userStop && !$pendingStart;
 	my $client = Plugins::UPnPPlayer::State::targetClient() or return;
@@ -341,6 +375,7 @@ sub _endCheck {
 	my $now = Time::HiRes::time();
 	my $n   = _nextAfter($currentId);
 
+	# end of the list, tracks ending as soon as they start, or start the next track
 	if (!$n || $n == $currentId) {
 		$log->info('OpenHome: end of playlist');
 		$userStop = 1;
@@ -357,24 +392,31 @@ sub _endCheck {
 	_post();
 }
 
+# true while a new track is not heard yet
+sub _startingUp { Plugins::UPnPPlayer::State::startingUp($_[0]) }
+
+# Playing, Paused, Stopped or Buffering
 sub _transportState {
 	my $client = shift or return 'Stopped';
 	my $mode = Plugins::UPnPPlayer::State::liveMode($client);
 	return 'Paused' if $mode eq 'pause';
 	return 'Stopped' if $mode ne 'play';
-	return $Plugins::UPnPPlayer::State::S{seeking} ? 'Buffering' : 'Playing';
+	return Plugins::UPnPPlayer::State::transportState($client) eq 'TRANSITIONING' ? 'Buffering' : 'Playing';
 }
 
+# playlist ids, base64
 sub _idArray {
 	return MIME::Base64::encode_base64(pack('N*', map { $_->{id} } @LIST), '');
 }
 
+# address of the renderer icon
 sub _imageUri {
 	my $ip   = Plugins::UPnPPlayer::HTTPServer::ip() || '';
 	my $port = Plugins::UPnPPlayer::HTTPServer::httpPort() || '';
-	return length $ip ? "http://$ip:$port/upnpplayer/images/icon.png" : '';
+	return length $ip ? "http://$ip:$port/upnpplayer/images/AA-icon-335.png" : '';
 }
 
+# address and metadata of the current track
 sub _currentTrack {
 	my $client = shift;
 	my $i = _index($currentId);
@@ -384,26 +426,30 @@ sub _currentTrack {
 	return ($uri, length $uri ? Plugins::UPnPPlayer::Didl::build(Plugins::UPnPPlayer::State::getMeta($uri)) : '');
 }
 
+# sample rate, bit depth, bit rate and codec of the playing track
 sub _details {
 	my $client = shift;
-	my ($rate, $bits, $kbps, $codec) = (0, 0, 0, '');
+	my ($rate, $bits, $codec) = (0, 0, '');
 
 	if ($client && Plugins::UPnPPlayer::State::liveMode($client) ne 'stop') {
 		my $song = eval { $client->playingSong };
 		if ($song) {
-			$rate  = eval { $song->samplerate } || 0;
-			$bits  = eval { $song->samplesize } || 0;
-			$kbps  = eval { $song->bitrate } || 0;
+			# LMS sets rate and size on the song only for local files; for a stream they are on the track
+			my $track = eval { $song->currentTrack };
+			$rate  = eval { $song->samplerate } || ($track && eval { $track->samplerate }) || 0;
+			$bits  = eval { $song->samplesize } || ($track && eval { $track->samplesize }) || 0;
 			$codec = $CODEC{ lc(eval { $song->streamformat } || '') } || '';
 		}
 	}
-	$_ = ($_ =~ /^(\d+)/ ? $1 : 0) for $rate, $bits, $kbps;
-	return ($rate, $bits, ($kbps || $rate * $bits * 2), $codec);
+	$_ = ($_ =~ /^(\d+)/ ? $1 : 0) for $rate, $bits;
+	return ($rate, $bits, $rate * $bits * 2, $codec);
 }
 
+# state variables of an OpenHome service
 sub stateForEventing {
 	my ($service, $client) = @_;
 
+	# Playlist: state, repeat, shuffle, current id and the id list
 	if ($service eq 'Playlist') {
 		return [
 			TransportState => _transportState($client),
@@ -415,6 +461,7 @@ sub stateForEventing {
 			ProtocolInfo   => Plugins::UPnPPlayer::ConnectionManager::sinkProtocolInfo(),
 		];
 	}
+	# Info: current track, its metadata and audio details
 	if ($service eq 'Info') {
 		my ($uri, $meta) = _currentTrack($client);
 		my ($rate, $bits, $bps, $codec) = _details($client);
@@ -433,14 +480,16 @@ sub stateForEventing {
 			Metatext      => '',
 		];
 	}
+	# Time: duration and position (0 until a new track is heard)
 	if ($service eq 'Time') {
 		my $uri = $client ? Plugins::UPnPPlayer::State::currentUri($client) : '';
 		return [
 			TrackCount => $trackCount,
 			Duration   => ($client && length $uri ? int(Plugins::UPnPPlayer::State::durationFor($client, $uri) + 0.5) : 0),
-			Seconds    => ($client ? int(Plugins::UPnPPlayer::State::livePosition($client)) : 0),
+			Seconds    => ($client && !_startingUp($client) ? int(Plugins::UPnPPlayer::State::livePosition($client)) : 0),
 		];
 	}
+	# Volume: LMS volume and mute; balance and fade not supported
 	if ($service eq 'Volume') {
 		return [
 			Volume      => ($client ? Plugins::UPnPPlayer::RenderingControl::_volume($client) : 0),
@@ -451,6 +500,7 @@ sub stateForEventing {
 			BalanceMax  => 0, FadeMax => 0,
 		];
 	}
+	# Product: names, icon and the one source, Playlist
 	if ($service eq 'Product') {
 		my $img = _imageUri();
 		return [
@@ -466,6 +516,7 @@ sub stateForEventing {
 	return [];
 }
 
+# answers OpenHome actions
 sub handle {
 	my ($service, $action, $args) = @_;
 
@@ -473,6 +524,7 @@ sub handle {
 
 	my $client = Plugins::UPnPPlayer::State::targetClient();
 
+	# Product works without a player; the other services need the target player
 	return _product($client, $action, $args)  if $service eq 'Product';
 
 	soapFault(501, 'Action Failed') unless $client;
@@ -486,19 +538,22 @@ sub handle {
 	soapFault(401, 'Invalid Action');
 }
 
+# whole number from text, undef if not one
 sub _uint {
 	my $v = shift;
 	return defined $v && $v =~ /^\s*(\d+)\s*$/ ? $1 + 0 : undef;
 }
 
+# Playlist actions
 sub _playlist {
 	my ($client, $a, $args) = @_;
 
 	my $mode = Plugins::UPnPPlayer::State::liveMode($client);
 
+	# Play: resume from pause, else start the current (or first) track
 	if ($a eq 'Play') {
 		if ($active) {
-			if ($mode eq 'pause') { $userStop = 0; $client->execute(['play']); return {} }
+			if ($mode eq 'pause') { $userStop = 0; $client->execute(['play']); _post(); return {} }
 			return {} if $mode ne 'stop';
 		}
 		my $id = _index($currentId) >= 0 ? $currentId : _nextAfter(0);
@@ -507,14 +562,17 @@ sub _playlist {
 		_post();
 		return {};
 	}
+	# Pause and Stop
 	if ($a eq 'Pause') { $client->execute(['pause', 1]); return {} }
 	if ($a eq 'Stop')  { $userStop = 1; $client->execute(['stop']); return {} }
+	# Next: move to the queued track if it is the next one, else start it
 	if ($a eq 'Next') {
 		my $n = _nextAfter($currentId);
 		if ($n) { _skipToQueued($client, $n) or _start($client, $n) }
 		_post();
 		return {};
 	}
+	# Previous: the track before, else restart the current one
 	if ($a eq 'Previous') {
 		my $p = _prevBefore($currentId);
 		if ($p) { _start($client, $p) }
@@ -522,6 +580,7 @@ sub _playlist {
 		_post();
 		return {};
 	}
+	# repeat and shuffle; the next track is picked again
 	if ($a eq 'SetRepeat' || $a eq 'SetShuffle') {
 		if ($a eq 'SetRepeat') { $repeat = toBool($args->{Value}) }
 		else { $shuffle = toBool($args->{Value}); $queuedId = 0 if $queuedId && !$shuffle }
@@ -530,8 +589,10 @@ sub _playlist {
 		_post();
 		return {};
 	}
+	# repeat and shuffle state
 	return { Value => _b($repeat) }  if $a eq 'Repeat';
 	return { Value => _b($shuffle) } if $a eq 'Shuffle';
+	# seek to a time (relative: from the current position)
 	if ($a eq 'SeekSecondAbsolute' || $a eq 'SeekSecondRelative') {
 		my ($v) = ($args->{Value} // '') =~ /^\s*(-?\d+)\s*$/ or soapFault(402, 'Invalid Args');
 		$v += int(Plugins::UPnPPlayer::State::livePosition($client)) if $a eq 'SeekSecondRelative';
@@ -539,8 +600,10 @@ sub _playlist {
 		soapFault(801, 'Seek failed') if $mode eq 'stop';
 		Plugins::UPnPPlayer::LmsEvents::beginSeek() if $mode eq 'play';
 		$client->execute(['time', $v]);
+		_post();
 		return {};
 	}
+	# play a given track: restart it, move to the queued one, or start it
 	if ($a eq 'SeekId' || $a eq 'SeekIndex') {
 		my $v = _uint($args->{Value});
 		my $id;
@@ -556,13 +619,16 @@ sub _playlist {
 		_post();
 		return {};
 	}
+	# transport state and current id
 	return { Value => _transportState($client) } if $a eq 'TransportState';
 	return { Value => $currentId }               if $a eq 'Id';
+	# one track's address and metadata
 	if ($a eq 'Read') {
 		my $i = _index(_uint($args->{Id}));
 		soapFault(800, 'Id not found') if $i < 0;
 		return { Uri => $LIST[$i]{uri}, Metadata => \$LIST[$i]{metaEsc} };
 	}
+	# several tracks as a TrackList
 	if ($a eq 'ReadList') {
 		my $out = '&lt;TrackList&gt;';
 		for my $tok (split ' ', ($args->{IdList} // '')) {
@@ -572,6 +638,7 @@ sub _playlist {
 		$out .= '&lt;/TrackList&gt;';
 		return { TrackList => \$out };
 	}
+	# add a track after a given id (0 = at the start); the next track is queued again
 	if ($a eq 'Insert') {
 		my $after = _uint($args->{AfterId}) || 0;
 		my $pos = 0;
@@ -592,6 +659,7 @@ sub _playlist {
 		_post();
 		return { NewId => $e->{id} };
 	}
+	# remove a track; if it was playing, the next one starts (or OpenHome playback stops)
 	if ($a eq 'DeleteId') {
 		my $id = _uint($args->{Value});
 		my $i  = _index($id);
@@ -616,6 +684,7 @@ sub _playlist {
 		_post();
 		return {};
 	}
+	# empty the playlist and stop OpenHome playback
 	if ($a eq 'DeleteAll') {
 		@LIST = ();
 		_changed();
@@ -625,6 +694,7 @@ sub _playlist {
 		_post();
 		return {};
 	}
+	# size limit, id list and its change token, accepted formats
 	return { Value => TRACKS_MAX } if $a eq 'TracksMax';
 	return { Token => $token, Array => _idArray() } if $a eq 'IdArray';
 	if ($a eq 'IdArrayChanged') {
@@ -636,6 +706,7 @@ sub _playlist {
 	soapFault(401, 'Invalid Action');
 }
 
+# stops OpenHome playback and clears LMS's playlist
 sub _deactivate {
 	my $client = shift;
 	$active = 0;
@@ -646,6 +717,7 @@ sub _deactivate {
 	$client->execute(['playlist', 'clear']);
 }
 
+# picks named values from a state list
 sub _pick {
 	my ($state, @map) = @_;
 	my %s = @$state;
@@ -654,13 +726,16 @@ sub _pick {
 	return \%r;
 }
 
+# Product actions
 sub _product {
 	my ($client, $a, $args) = @_;
 	my $s = stateForEventing('Product', $client);
 
+	# manufacturer, model and product details
 	return _pick($s, Name => 'ManufacturerName', Info => 'ManufacturerInfo', Url => 'ManufacturerUrl', ImageUri => 'ManufacturerImageUri') if $a eq 'Manufacturer';
 	return _pick($s, Name => 'ModelName', Info => 'ModelInfo', Url => 'ModelUrl', ImageUri => 'ModelImageUri') if $a eq 'Model';
 	return _pick($s, Room => 'ProductRoom', Name => 'ProductName', Info => 'ProductInfo', Url => 'ProductUrl', ImageUri => 'ProductImageUri') if $a eq 'Product';
+	# standby is never on; the only source is Playlist
 	return { Value => 'false' }     if $a eq 'Standby';
 	return {}                       if $a eq 'SetStandby';
 	return { Value => 1 }           if $a eq 'SourceCount';
@@ -684,6 +759,7 @@ sub _product {
 	soapFault(401, 'Invalid Action');
 }
 
+# Info actions
 sub _info {
 	my ($client, $a) = @_;
 	my $s = stateForEventing('Info', $client);
@@ -696,20 +772,25 @@ sub _info {
 	soapFault(401, 'Invalid Action');
 }
 
+# Volume actions
 sub _volume {
 	my ($client, $a, $args) = @_;
 
 	my $vol = Plugins::UPnPPlayer::RenderingControl::_volume($client);
+	# sets the LMS volume (0-100), noting that OpenHome made the change
 	my $set = sub {
 		my $v = shift;
 		$v = 0 if $v < 0;
 		$v = 100 if $v > 100;
+		$Plugins::UPnPPlayer::LmsEvents::VOLUME_FROM = 'oh';
 		$client->execute(['mixer', 'volume', $v]);
 		return {};
 	};
 
+	# fixed characteristics
 	return { VolumeMax => 100, VolumeUnity => 100, VolumeSteps => 100, VolumeMilliDbPerStep => 500, BalanceMax => 0, FadeMax => 0 }
 		if $a eq 'Characteristics';
+	# volume set, up, down and read
 	if ($a eq 'SetVolume') {
 		my $v = _uint($args->{Value});
 		soapFault(402, 'Invalid Args') unless defined $v;
@@ -718,11 +799,14 @@ sub _volume {
 	return $set->($vol + 1) if $a eq 'VolumeInc';
 	return $set->($vol - 1) if $a eq 'VolumeDec';
 	return { Value => $vol } if $a eq 'Volume';
+	# mute set and read
 	if ($a eq 'SetMute') {
+		$Plugins::UPnPPlayer::LmsEvents::VOLUME_FROM = 'oh';
 		$client->execute(['mixer', 'muting', toBool($args->{Value})]);
 		return {};
 	}
 	return { Value => _b(Plugins::UPnPPlayer::RenderingControl::_muted($client)) } if $a eq 'Mute';
+	# limit, balance and fade: fixed; changes are accepted and ignored
 	return { Value => 100 } if $a eq 'VolumeLimit';
 	return { Value => 0 }   if $a eq 'Balance' || $a eq 'Fade';
 	return {} if $a =~ /^(?:SetBalance|SetFade|BalanceInc|BalanceDec|FadeInc|FadeDec)$/;
@@ -730,11 +814,13 @@ sub _volume {
 	soapFault(401, 'Invalid Action');
 }
 
+# playlist file in LMS's cache folder
 sub _path {
 	my $dir = $serverPrefs->get('cachedir') or return undef;
 	return File::Spec->catfile($dir, FILE_NAME);
 }
 
+# escapes backslash, newline, CR and tab for the playlist file
 sub _enc {
 	my $s = shift;
 	return $s unless $s =~ tr/\\\n\r\t//;
@@ -746,36 +832,30 @@ sub _enc {
 }
 
 my %DEC = (n => "\n", r => "\r", t => "\t", '\\' => '\\');
+# undoes _enc
 sub _dec {
 	my $s = shift;
 	$s =~ s/\\(.)/exists $DEC{$1} ? $DEC{$1} : $1/ge if index($s, '\\') >= 0;
 	return $s;
 }
 
-sub _markDirty {
-	$dirty = 1;
-	Slim::Utils::Timers::killTimers(__PACKAGE__, \&_saveTimer);
-	Slim::Utils::Timers::setTimer(__PACKAGE__, Time::HiRes::time() + SAVE_DELAY, \&_saveTimer);
-}
+# saved by flush (when not playing) and by stop; no timer
+sub _markDirty { $dirty = 1 }
 
-sub _saveTimer {
-	return unless $dirty;
-	my $client = Plugins::UPnPPlayer::State::targetClient();
-	return if $client && Plugins::UPnPPlayer::State::liveMode($client) eq 'play';
-	_save();
-}
-
+# writes the playlist file
 sub _save {
 	return unless $dirty;
 	$dirty = 0;
 	my $path = _path() or return;
 
+	# header line (version, next id, current id, repeat, shuffle), then one line per track
 	my $data = join("\n",
 		join("\t", FILE_MAGIC, $nextId, $currentId, $repeat ? 1 : 0, $shuffle ? 1 : 0),
 		map { join("\t", $_->{id}, _enc($_->{uri}), _enc($_->{metaEsc})) } @LIST
 	) . "\n";
 	utf8::encode($data);
 
+	# written to a temporary file, then renamed over the old one
 	my $tmp = "$path.tmp";
 	if (open(my $fh, '>:raw', $tmp)) {
 		my $ok = print $fh $data;
@@ -788,6 +868,7 @@ sub _save {
 	$log->warn("OpenHome: could not save the playlist to $path: $!");
 }
 
+# reads the playlist file
 sub _load {
 	my $path = _path() or return;
 	open(my $fh, '<:raw', $path) or return;
@@ -795,10 +876,12 @@ sub _load {
 	close $fh;
 	return unless defined $data && utf8::decode($data);
 
+	# check the header line
 	my ($head, @rows) = split /\n/, $data;
 	my ($magic, $nid, $cur, $rep, $shuf) = split /\t/, ($head // '');
 	return unless defined $magic && $magic eq FILE_MAGIC;
 
+	# read the tracks (1000 at most)
 	@LIST = ();
 	my $max = 0;
 	for my $row (@rows) {
@@ -810,6 +893,7 @@ sub _load {
 	}
 	$posValid = 0;
 
+	# restore the next id, repeat, shuffle, and the current track if it is still listed
 	$nextId    = ($nid && $nid =~ /^\d+$/ && $nid > $max) ? $nid + 0 : $max + 1;
 	$repeat    = $rep ? 1 : 0;
 	$shuffle   = $shuf ? 1 : 0;
@@ -818,6 +902,7 @@ sub _load {
 	$log->info('OpenHome: playlist loaded, ' . scalar(@LIST) . " track(s) from $path");
 }
 
+# loads the saved playlist, once
 sub start {
 	return unless enabled();
 	if (!$loaded++) {
@@ -826,11 +911,8 @@ sub start {
 	$log->info('OpenHome on: Product, Playlist, Info, Time, Volume');
 }
 
+# saves the playlist and lets go
 sub stop {
-	Slim::Utils::Timers::killTimers(__PACKAGE__, \&_saveTimer);
-	Slim::Utils::Timers::killTimers(__PACKAGE__, \&_endCheck);
-	Slim::Utils::Timers::killTimers(__PACKAGE__, \&_doPost);
-	Slim::Utils::Timers::killTimers(__PACKAGE__, \&_started);
 	$posted = 0;
 	$pendingStart = 0;
 	%EXPECT = ();

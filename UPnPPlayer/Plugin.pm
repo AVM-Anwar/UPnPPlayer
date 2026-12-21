@@ -1,7 +1,9 @@
 package Plugins::UPnPPlayer::Plugin;
-# © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio.
-# All rights reserved. Free for personal, non-commercial use.
-# UPnPPlayer: prefs, startup, shutdown.
+# © 2026 The Optimization Expert PLT, registration no. 201704000244, trading as AA Audio.
+# Licensed under the GNU General Public License version 2 (GPL-2.0); see LICENSE.txt.
+#
+# Plugin entry point: declares the settings and their defaults and creates the renderer's unique id on first run;
+# starts the renderer when LMS starts and stops it when LMS shuts down.
 
 use strict;
 use warnings;
@@ -41,14 +43,15 @@ $prefs->init({
 
 	openHome          => 0,
 	fullProtocolInfo  => 0,
-	quietWhilePlaying => 0,
 });
 
 $prefs->setValidate({ validator => 'intlimit', low => 1024, high => 65535 }, qw(httpPort eventPort));
 $prefs->setValidate(sub { defined $_[1] && $_[1] =~ /^(?:\d{1,3}(?:\.\d{1,3}){3})?$/ }, 'bindIp');
 
+# plugin name string
 sub getDisplayName { 'PLUGIN_UPNPPLAYER' }
 
+# sets up the settings page, UDN and setting hooks, then starts the renderer
 sub initPlugin {
 	my $class = shift;
 	$class->SUPER::initPlugin(@_);
@@ -71,11 +74,12 @@ sub initPlugin {
 
 	Plugins::UPnPPlayer::Renderer->start;
 
-	$log->info('UPnPPlayer 0.1.11 (Perl) initialised, UDN=' . $prefs->get('udn'));
+	$log->info('UPnPPlayer 0.2.0 (Perl) initialised, UDN=' . $prefs->get('udn'));
 
 	return 1;
 }
 
+# stops the renderer and LMS event handling
 sub shutdownPlugin {
 	my $class = shift;
 	Plugins::UPnPPlayer::Renderer->shutdown;

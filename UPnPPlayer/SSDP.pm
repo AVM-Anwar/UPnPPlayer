@@ -1,7 +1,9 @@
 package Plugins::UPnPPlayer::SSDP;
-# © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio.
-# All rights reserved. Free for personal, non-commercial use.
-# SSDP: M-SEARCH replies, alive/byebye, multicast pinned to the LAN interface.
+# © 2026 The Optimization Expert PLT, registration no. 201704000244, trading as AA Audio.
+# Licensed under the GNU General Public License version 2 (GPL-2.0); see LICENSE.txt.
+#
+# Discovery: answers controllers' searches for the renderer and announces it on the network (alive and byebye).
+# Announcements last a day and are repeated every 12 hours, not while playing unless about to expire.
 
 use strict;
 use warnings;
@@ -28,14 +30,17 @@ my $prefs = preferences('plugin.upnpplayer');
 
 my $ADDR     = '239.255.255.250';
 my $PORT     = 1900;
-my $ALIVE    = 840;
-my $MAX_AGE  = 1800;
+my $MAX_AGE  = 86400;
+my $ALIVE    = $MAX_AGE / 2;
+my $MARGIN   = 600;
 my $DEVTYPE  = 'urn:schemas-upnp-org:device:MediaRenderer:1';
-my $SERVER   = 'LMS UPnPPlayer/0.1.11 UPnP/1.0';
+my $SERVER   = 'LMS UPnPPlayer/0.2.0 UPnP/1.0';
 
 my ($sock, $ip, $httpPort, $openHome);
 my %seen;
+my ($lastAlive, $overdue) = (0, 0);
 
+# opens the UDP socket on port 1900
 sub _open {
 	my %o = (LocalPort => $PORT, Proto => 'udp', ReuseAddr => 1);
 
@@ -46,6 +51,7 @@ sub _open {
 	return IO::Socket::INET->new(%o);
 }
 
+# joins the multicast group, answers searches and announces the renderer
 sub start {
 	my ($class, %a) = @_;
 	return 1 if $sock;
@@ -56,12 +62,14 @@ sub start {
 	$openHome = $a{openHome} ? 1 : 0;
 	%seen     = ();
 
+	# open the socket on port 1900
 	$sock = _open() or do {
 		$log->error("Could not open SSDP socket on UDP $PORT: $! (another UPnP responder in the way?)");
 		return 0;
 	};
 	$sock->blocking(0);
 
+	# join the multicast group and send multicast from the LAN address
 	my $lan = inet_aton($ip);
 
 	my $joined = setsockopt($sock, 0, $IP_ADD_MEMBERSHIP, inet_aton($ADDR) . $lan)
@@ -71,16 +79,21 @@ sub start {
 	setsockopt($sock, 0, $IP_MULTICAST_IF, $lan)
 		or $log->warn("Could not pin outbound multicast to $ip: $!");
 
+	# answer searches as they arrive
 	Slim::Networking::IO::Select::addRead($sock, \&_onData);
 
 	$log->info("SSDP responder on $ADDR:$PORT, advertising LAN IP $ip");
 
+	# first announcement; the next one is timed by _alive
 	_notify('ssdp:alive');
-	Slim::Utils::Timers::setTimer(__PACKAGE__, Time::HiRes::time() + $ALIVE, \&_alive);
+	$lastAlive = Time::HiRes::time();
+	$overdue   = 0;
+	Slim::Utils::Timers::setTimer(__PACKAGE__, $lastAlive + $ALIVE, \&_alive);
 
 	return 1;
 }
 
+# announces byebye and closes the socket
 sub stop {
 	return unless $sock;
 
@@ -92,17 +105,44 @@ sub stop {
 	undef $sock;
 }
 
+# re-announced every 12 hours, not while playing unless the last announcement is about to expire
 sub _alive {
 	return unless $sock;
+	Slim::Utils::Timers::killTimers(__PACKAGE__, \&_alive);
 	return if Plugins::UPnPPlayer::Renderer::refreshAddress();
-	_notify('ssdp:alive');
-	Slim::Utils::Timers::setTimer(__PACKAGE__, Time::HiRes::time() + $ALIVE, \&_alive);
+
+	my $now      = Time::HiRes::time();
+	my $since    = $now - $lastAlive;
+	my $playing  = _playing();
+	my $expiring = $since >= $MAX_AGE - $MARGIN;
+
+	# announce when due and not playing, or when the last one is about to expire
+	if (($since >= $ALIVE && !$playing) || $expiring) {
+		$log->info('announcing while playing: the last announcement is about to expire') if $expiring && $playing;
+		_notify('ssdp:alive');
+		$lastAlive = $now;
+		$since     = 0;
+	}
+	$overdue = $since >= $ALIVE ? 1 : 0;
+
+	# next check: at the due time, or near expiry while playing
+	my $wait = ($playing ? $MAX_AGE - $MARGIN : $ALIVE) - $since;
+	$wait = 1 if $wait < 1;
+	Slim::Utils::Timers::setTimer(__PACKAGE__, $now + $wait, \&_alive);
 }
 
+# an announcement that fell due during playback goes out once playback stops or pauses
+sub playbackChanged {
+	_alive() if $overdue && $sock && !_playing();
+}
+
+# address of the device description
 sub _location { return "http://$ip:$httpPort/upnpplayer/description.xml" }
 
+# root device, UDN and device type
 sub _announced { return ('upnp:rootdevice', $_[0], $DEVTYPE) }
 
+# targets this renderer answers for a search
 sub _matches {
 	my ($st, $udn) = @_;
 	return _announced($udn) if $st eq 'ssdp:all';
@@ -116,15 +156,17 @@ sub _matches {
 	return ();
 }
 
-sub _quiet {
-	return 0 unless $prefs->get('quietWhilePlaying');
+# true while the target player is playing
+sub _playing {
 	my $client = Plugins::UPnPPlayer::State::targetClient() or return 0;
 	return Plugins::UPnPPlayer::State::liveMode($client) eq 'play' ? 1 : 0;
 }
 
+# answers M-SEARCH requests
 sub _onData {
 	my $fh = shift;
 
+	# up to 16 searches per wake-up
 	for (1 .. 16) {
 		my $data;
 		my $peer = $fh->recv($data, 4096) or last;
@@ -133,14 +175,13 @@ sub _onData {
 		my ($st) = $data =~ /^ST:\s*(.+?)\s*$/mi;
 		next unless defined $st && length $st;
 
+		# one reply per matching target
 		my $udn = $prefs->get('udn');
 		my @targets = _matches($st, $udn) or next;
 
-		my $quiet = _quiet();
-		if (!$quiet) {
-			_reply($peer, $_, $udn) for @targets;
-		}
+		_reply($peer, $_, $udn) for @targets;
 
+		# log each sender and target at most once a minute
 		if (main::INFOLOG && $log->is_info) {
 			my ($port, $addr) = unpack_sockaddr_in($peer);
 			my $key = "$addr $st";
@@ -148,13 +189,13 @@ sub _onData {
 			if (($seen{$key} || 0) + 60 <= $now) {
 				%seen = () if keys %seen > 256;
 				$seen{$key} = $now;
-				$log->info('M-SEARCH from ' . inet_ntoa($addr) . ":$port ST=$st -- "
-					. ($quiet ? 'dropped (playing)' : 'answered'));
+				$log->info('M-SEARCH from ' . inet_ntoa($addr) . ":$port ST=$st -- answered");
 			}
 		}
 	}
 }
 
+# sends one search reply
 sub _reply {
 	my ($peer, $st, $udn) = @_;
 
@@ -172,6 +213,7 @@ sub _reply {
 	), 0, $peer);
 }
 
+# sends alive or byebye announcements
 sub _notify {
 	my $nts = shift;
 	return unless $sock;

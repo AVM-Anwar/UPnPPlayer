@@ -1,7 +1,9 @@
 package Plugins::UPnPPlayer::HTTPServer;
-# © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio.
-# All rights reserved. Free for personal, non-commercial use.
-# Non-blocking HTTP server inside the LMS loop: description, SCPD, SOAP, GENA.
+# © 2026 The Optimization Expert PLT, registration no. 201704000244, trading as AA Audio.
+# Licensed under the GNU General Public License version 2 (GPL-2.0); see LICENSE.txt.
+#
+# Web server inside LMS's event loop, without blocking it: serves the device and service descriptions and the icons,
+# runs controllers' SOAP actions and passes event subscriptions to GENA.
 
 use strict;
 use warnings;
@@ -60,12 +62,14 @@ my %LISTEN;
 my %CONN;
 my %IMAGES;
 
+# listens on the HTTP and event ports
 sub start {
 	my ($class, %cfg) = @_;
 	%CTX = %cfg;
 	%REPLY = ();
 
 	my $ok = 0;
+	# listen on both ports; success means the HTTP port is open
 	for my $port ($cfg{httpPort}, $cfg{eventPort}) {
 		next if $LISTEN{$port};
 
@@ -93,6 +97,7 @@ sub start {
 	return $ok;
 }
 
+# closes all connections and listeners
 sub stop {
 	for my $c (values %CONN) { _close($c) }
 
@@ -103,15 +108,20 @@ sub stop {
 	}
 }
 
+# number of open listeners
 sub listening { return scalar keys %LISTEN }
 
+# advertised IP address
 sub ip        { return $CTX{ip} }
+# HTTP port
 sub httpPort  { return $CTX{httpPort} }
 
+# true if a socket call would have blocked
 sub _wouldBlock {
 	return ($! == EWOULDBLOCK || $! == EINTR || $!{EAGAIN} || $!{EWOULDBLOCK} || ($! + 0) == 10035) ? 1 : 0;
 }
 
+# accepts new connections
 sub _onAccept {
 	my $listen = shift;
 
@@ -136,6 +146,7 @@ sub _onAccept {
 	}
 }
 
+# closes a connection still open 30 s after it was accepted
 sub _idleTimeout {
 	my $sock = shift;
 	my $c = $CONN{ fileno($sock) // -1 } or return;
@@ -143,6 +154,7 @@ sub _idleTimeout {
 	_close($c);
 }
 
+# closes a connection
 sub _close {
 	my $c = shift;
 	return if $c->{closed}++;
@@ -155,6 +167,7 @@ sub _close {
 	close($sock);
 }
 
+# reads request data
 sub _onReadable {
 	my $sock = shift;
 	my $c = $CONN{ fileno($sock) // -1 } or return;
@@ -172,9 +185,11 @@ sub _onReadable {
 	_parse($c);
 }
 
+# reads the request head and body, then dispatches it
 sub _parse {
 	my $c = shift;
 
+	# head: wait for the blank line, then read method, path and headers
 	if ($c->{state} eq 'head') {
 		my $p = index($c->{in}, "\r\n\r\n");
 		my $skip = 4;
@@ -206,6 +221,7 @@ sub _parse {
 		$c->{req} = { method => $method, path => $path, h => \%h, body => '' };
 		$c->{state} = 'body';
 
+		# body length: chunked, or Content-Length up to 1 MB
 		my $te = lc($h{'transfer-encoding'} // '');
 		if ($te =~ /chunked/) {
 			$c->{chunked} = 1;
@@ -216,12 +232,14 @@ sub _parse {
 			return _error($c, 413 => 'Payload Too Large') if $c->{need} > MAX_BODY;
 		}
 
+		# answer Expect: 100-continue
 		if (lc($h{expect} // '') eq '100-continue' && !$c->{expect}++) {
 			$c->{out} .= "HTTP/1.1 100 Continue\r\n\r\n";
 			_flush($c);
 		}
 	}
 
+	# body: wait until all of it is in, then dispatch the request
 	if ($c->{state} eq 'body') {
 		if ($c->{chunked}) {
 			my $body = _dechunk($c) // return;
@@ -238,12 +256,14 @@ sub _parse {
 	}
 }
 
+# joins a chunked request body; undef until it is complete
 sub _dechunk {
 	my $c = shift;
 	my $body = '';
 	my $pos = 0;
 	my $have = length $c->{in};
 
+	# chunk size, then the chunk; a zero size ends the body
 	while (1) {
 		my $eol = index($c->{in}, "\r\n", $pos);
 		return undef if $eol < 0;
@@ -264,12 +284,14 @@ sub _dechunk {
 	}
 }
 
+# sends a plain-text error reply
 sub _error {
 	my ($c, $code, $msg) = @_;
 	respond($c, $code, { 'Content-Type' => 'text/plain' }, "$msg\n");
 	return 1;
 }
 
+# sends a reply and closes the connection
 sub respond {
 	my ($c, $code, $headers, $body, $isText) = @_;
 	return if $c->{closed} || $c->{responded}++;
@@ -279,7 +301,7 @@ sub respond {
 
 	my $head = "HTTP/1.1 $code " . ($STATUS{$code} || 'OK') . "\r\n"
 		. 'Date: ' . httpDate() . "\r\n"
-		. "Server: LMS UPnPPlayer/0.1.11 UPnP/1.0\r\n"
+		. "Server: LMS UPnPPlayer/0.2.0 UPnP/1.0\r\n"
 		. "Connection: close\r\n"
 		. 'Content-Length: ' . length($body) . "\r\n";
 	$head .= "$_: $headers->{$_}\r\n" for sort keys %{ $headers || {} };
@@ -289,10 +311,12 @@ sub respond {
 	_flush($c);
 }
 
+# writes pending output; runs the after-reply action once all is sent
 sub _flush {
 	my $c = shift;
 	my $sock = $c->{sock};
 
+	# write what the socket takes; wait for it to be writable if it would block
 	while (length $c->{out}) {
 		my $n = syswrite($sock, $c->{out}, 65536);
 
@@ -308,19 +332,27 @@ sub _flush {
 		substr($c->{out}, 0, $n, '');
 	}
 
+	# all written: stop waiting for writable
 	if ($c->{writing}) {
 		Slim::Networking::IO::Select::removeWrite($sock);
 		$c->{writing} = 0;
 	}
+	# everything written: a caller waiting for that (GENA's first event after a SUBSCRIBE reply) goes now
+	if ($c->{responded} && (my $sent = delete $c->{onSent})) {
+		eval { $sent->() };
+		$log->error("after-reply action failed: $@") if $@;
+	}
 	_close($c) if $c->{closeAfter};
 }
 
+# carries on writing
 sub _onWritable {
 	my $sock = shift;
 	my $c = $CONN{ fileno($sock) // -1 } or return;
 	_flush($c);
 }
 
+# routes a request, then sends the events it caused
 sub _dispatch {
 	my ($c, $req) = @_;
 
@@ -328,6 +360,7 @@ sub _dispatch {
 	my $t0 = Time::HiRes::time();
 
 	eval {
+		# GET/HEAD: device description, service descriptions, icons
 		if ($m eq 'GET' || $m eq 'HEAD') {
 			$c->{headOnly} = 1 if $m eq 'HEAD';
 
@@ -345,12 +378,15 @@ sub _dispatch {
 				respond($c, 404, {}, '');
 			}
 		}
+		# POST: a SOAP action
 		elsif ($m eq 'POST' && $path =~ m{^/upnpplayer/($SERVICE_RE)$} && _enabled($1)) {
 			_soap($c, $req, $1);
 		}
+		# SUBSCRIBE/UNSUBSCRIBE: event subscriptions
 		elsif (($m eq 'SUBSCRIBE' || $m eq 'UNSUBSCRIBE') && $path =~ m{^/upnpplayer/(\w+)$}) {
 			Plugins::UPnPPlayer::GENA::handle($c, $req, $m, $1);
 		}
+		# any other method on the plugin's paths
 		elsif ($path =~ m{^/upnpplayer/}) {
 			respond($c, 405, {}, '');
 		}
@@ -359,22 +395,30 @@ sub _dispatch {
 		}
 	};
 
+	# a handler error is logged and answered with 500
 	if ($@) {
 		$log->error("HTTP handler failed for $m $path: $@");
 		respond($c, 500, {}, '');
 	}
 
+	# events this request caused go out now that it has been answered (or its reply is waiting for the audio)
+	eval { Plugins::UPnPPlayer::LmsEvents::sendPending(); Plugins::UPnPPlayer::OpenHome::flush() };
+	$log->error("event after $m $path failed: $@") if $@;
+
+	# warn if this request blocked LMS for over 50 ms
 	my $ms = (Time::HiRes::time() - $t0) * 1000;
 	$log->warn(sprintf('slow handler (%.0f ms, event loop was blocked): %s %s', $ms, $m, $path))
 		if $ms > SLOW_MS;
 }
 
+# true for a service that is switched on
 sub _enabled {
 	my $service = shift;
 	return 1 unless Plugins::UPnPPlayer::Descriptions::isOpenHome($service);
 	return $prefs->get('openHome') ? 1 : 0;
 }
 
+# sends the device description
 sub _description {
 	my $c = shift;
 
@@ -391,10 +435,12 @@ sub _description {
 	$log->info("device description requested by $c->{peer}");
 }
 
+# sends an image from the plugin's images folder (read once)
 sub _image {
 	my ($c, $file) = @_;
 
 	my $data = $IMAGES{$file};
+	# read from the images folder the first time
 	if (!defined $data && $CTX{imagesDir} && $file !~ /\.\./) {
 		if (open(my $fh, '<:raw', "$CTX{imagesDir}/$file")) {
 			local $/;
@@ -412,9 +458,11 @@ sub _image {
 	respond($c, 200, { 'Content-Type' => $IMAGE_MIME{ lc $ext } || 'application/octet-stream' }, $data);
 }
 
+# runs a SOAP action and sends its reply or fault
 sub _soap {
 	my ($c, $req, $service) = @_;
 
+	# the action from the SOAPACTION header, else from the body
 	my ($action) = ($req->{h}{soapaction} // '') =~ /#(\w+)"?\s*$/;
 	if (!$action) {
 		my $urn = Plugins::UPnPPlayer::Descriptions::serviceUrn($service);
@@ -424,6 +472,7 @@ sub _soap {
 
 	return _fault($c, 401, 'Invalid Action') unless $action;
 
+	# polled actions are logged at debug level only
 	if ($POLLED{$action}) {
 		main::DEBUGLOG && $log->is_debug && $log->debug("SOAP $service#$action from $c->{peer}");
 	}
@@ -431,17 +480,21 @@ sub _soap {
 		main::INFOLOG && $log->is_info && $log->info("SOAP $service#$action from $c->{peer}");
 	}
 
+	# arguments decoded, except metadata, which is kept as sent
 	my $args = parseSoapArgs($req->{body});
 	for my $k (keys %$args) {
 		next if $RAW_ARG{$k};
 		$args->{$k} = decodeText(xmlUnescape($args->{$k}));
 	}
 
+	# run the action; events it causes wait until it has been answered
 	my $handler = $SOAP_HANDLER{$service};
 	my $res = eval {
+		local $Plugins::UPnPPlayer::LmsEvents::IN_ACTION = 1;
 		$handler ? $handler->($action, $args) : Plugins::UPnPPlayer::OpenHome::handle($service, $action, $args);
 	};
 
+	# a UPnP error becomes a fault with its code; anything else is 501
 	if (my $err = $@) {
 		if (ref $err eq 'HASH') {
 			$log->info("SOAP $service#$action fault $err->{code} $err->{desc}");
@@ -451,6 +504,7 @@ sub _soap {
 		return _fault($c, 501, 'Action Failed');
 	}
 
+	# a reply waiting for the audio is sent later
 	if (ref $res eq 'CODE') {
 		$res->(sub { _soapReply($c, $service, $action, $_[0] || {}) });
 		return;
@@ -459,18 +513,21 @@ sub _soap {
 	_soapReply($c, $service, $action, $res);
 }
 
+# builds and sends the SOAP reply (reused for unchanged polled replies)
 sub _soapReply {
 	my ($c, $service, $action, $res) = @_;
 	return if $c->{closed};
 
 	my @keys;
 	my %seen;
+	# output arguments in the order the service description gives
 	for my $k (@{ Plugins::UPnPPlayer::Descriptions::outOrder($service, $action) || [] }, sort keys %$res) {
 		next if $seen{$k}++ || !exists $res->{$k};
 		push @keys, $k;
 	}
 
 	my ($sig, $cached);
+	# polled actions: reuse the last reply if nothing changed
 	if ($POLLED{$action}) {
 		$sig = join "\x00", map { ref $res->{$_} ? ${ $res->{$_} } : $res->{$_} // '' } @keys;
 		$cached = $REPLY{"$service#$action"};
@@ -478,6 +535,7 @@ sub _soapReply {
 	}
 
 	my $xml = $cached && $cached->[1];
+	# build the SOAP envelope
 	if (!defined $xml) {
 		my $out = '';
 		for my $k (@keys) {
@@ -500,6 +558,7 @@ sub _soapReply {
 	respond($c, 200, { 'Content-Type' => 'text/xml; charset="utf-8"', EXT => '' }, $xml);
 }
 
+# sends a SOAP fault
 sub _fault {
 	my ($c, $code, $desc) = @_;
 

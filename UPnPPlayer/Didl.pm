@@ -1,7 +1,9 @@
 package Plugins::UPnPPlayer::Didl;
-# © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio.
-# All rights reserved. Free for personal, non-commercial use.
-# DIDL-Lite parse (UTF-8 bytes, or characters already decoded) and build.
+# © 2026 The Optimization Expert PLT, registration no. 201704000244, trading as AA Audio.
+# Licensed under the GNU General Public License version 2 (GPL-2.0); see LICENSE.txt.
+#
+# Reads track details (title, artist, album, cover, duration, format) from the DIDL-Lite metadata controllers send,
+# fills gaps from the LMS library for local files, and builds DIDL-Lite to report tracks back to controllers.
 
 use strict;
 use warnings;
@@ -24,6 +26,7 @@ my %MIME = (
 	dsf  => 'audio/x-dsd', dff => 'audio/x-dsd',
 );
 
+# attributes of the res element for this address (else the first one)
 sub _findRes {
 	my ($didl, $uri) = @_;
 
@@ -38,6 +41,7 @@ sub _findRes {
 	return $first;
 }
 
+# title, artist, album, cover, duration and format from DIDL-Lite
 sub parse {
 	my ($didl, $uri) = @_;
 
@@ -51,6 +55,7 @@ sub parse {
 		mime     => '',
 	);
 
+	# read the fields from the DIDL-Lite; artist falls back to dc:creator
 	if (defined $didl && length $didl) {
 		my $field = sub {
 			my ($v) = extractElement($didl, $_[0]);
@@ -66,6 +71,7 @@ sub parse {
 		$v = $field->('upnp:album');       $meta{album}  = $v if defined $v;
 		$v = $field->('upnp:albumArtURI'); $meta{cover}  = $v if defined $v;
 
+		# duration and format from the res element for this address
 		my $resAttrs = _findRes($didl, $uri);
 		my $dur = extractAttr($resAttrs, 'duration');
 		$meta{duration} = hmsToSeconds($dur) if length $dur;
@@ -74,6 +80,7 @@ sub parse {
 		$meta{mime} = decodeText($mime) if defined $mime && $mime ne '*' && $mime =~ m{^[\w.+\-]+/[\w.+\-]+$};
 	}
 
+	# no title: use the file name from the address
 	if (!length $meta{title}) {
 		main::INFOLOG && $log->is_info && $log->info(
 			"No/minimal metadata for $uri -- using filename-derived title "
@@ -85,11 +92,13 @@ sub parse {
 		$meta{title} = length $fallback ? $fallback : $uri;
 	}
 
+	# fill gaps from the LMS library for local files
 	_fillFromLibrary(\%meta, $uri);
 
 	return \%meta;
 }
 
+# fills in missing cover, album and artist from the LMS library for local files
 sub _fillFromLibrary {
 	my ($meta, $uri) = @_;
 	return unless $uri =~ m{^file://}i;
@@ -109,6 +118,7 @@ sub _fillFromLibrary {
 	}
 }
 
+# LMS address of a cover image
 sub artworkUrl {
 	my $coverId = shift or return '';
 	my $port = preferences('server')->get('httpport');
@@ -116,6 +126,7 @@ sub artworkUrl {
 	return "http://$ip:$port/music/$coverId/cover.jpg";
 }
 
+# protocolInfo string for a track
 sub protocolInfoFor {
 	my ($uri, $mime) = @_;
 
@@ -131,6 +142,7 @@ sub protocolInfoFor {
 	return "http-get:*:$mime:$dlna";
 }
 
+# DIDL-Lite for a track's metadata (built once)
 sub build {
 	my $meta = shift;
 	return '' unless $meta && length $meta->{title};
@@ -142,11 +154,13 @@ sub build {
 	my $cover  = xmlEscape($meta->{cover}  || '');
 	my $uri    = xmlEscape($meta->{uri}    || '');
 
+	# optional tags only when there is a value
 	my $artistTag = length $artist ? "<upnp:artist>$artist</upnp:artist><dc:creator>$artist</dc:creator>" : '';
 	my $albumTag  = length $album  ? "<upnp:album>$album</upnp:album>" : '';
 	my $coverTag  = length $cover  ? "<upnp:albumArtURI>$cover</upnp:albumArtURI>" : '';
 
 	my $resTag = '';
+	# the res element with format and duration
 	if (length $uri) {
 		my $durAttr = defined $meta->{duration}
 			? ' duration="' . xmlEscape(secondsToHms($meta->{duration})) . '"' : '';
@@ -154,6 +168,7 @@ sub build {
 		$resTag = qq{<res protocolInfo="$pinfo"$durAttr>$uri</res>};
 	}
 
+	# built once and kept with the metadata
 	return $meta->{_didl} = '<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" '
 		. 'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" '
 		. 'xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">'

@@ -2,7 +2,7 @@ PLUGIN_UPNPPLAYER
 	EN	UPnP Player
 
 PLUGIN_UPNPPLAYER_DESC
-	EN	Expose an LMS player (SqueezeLite and others) as a UPnP/DLNA MediaRenderer, optionally with OpenHome. For JPLAY, mConnect, BubbleUPnP and other UPnP control points. Direct secured TIDAL & Qobuz streaming without proxy. Pure Perl, any platform.
+	EN	Expose SqueezeLite as UPnP AV Media Renderer. OpenHome optional. Tested with JPLAY, mConnect, BubbleUPnP and BubbleDS controllers. Direct secured TIDAL & Qobuz streaming without proxy. Pure Perl.
 
 PLUGIN_UPNPPLAYER_SETTINGS
 	EN	UPnP Player Settings
@@ -62,7 +62,7 @@ PLUGIN_UPNPPLAYER_UDN
 	EN	Device Identity (UDN)
 
 PLUGIN_UPNPPLAYER_UDN_DESC
-	EN	The unique identifier JPLAY / other UPnP control points use to tell this renderer apart from every other one on the network. It persists across restarts by design -- but if this machine's whole LMS install was set up by cloning another machine (disk image, backup restore, etc.) it was copied along with everything else, so both machines announce the exact same identity. Symptom: a UPnP control point can only ever see one of the two renderers, no matter how different their names or IP addresses are. If that is happening, click Regenerate UDN on every machine except one.
+	EN	The unique identifier UPnP control points use to tell this renderer apart from every other one on the network. It persists across restarts by design -- but if this machine's whole LMS install was set up by cloning another machine (disk image, backup restore, etc.) it was copied along with everything else, so both machines announce the exact same identity. Symptom: a UPnP control point can only ever see one of the two renderers, no matter how different their names or IP addresses are. If that is happening, click Regenerate UDN on every machine except one.
 
 PLUGIN_UPNPPLAYER_REGEN_UDN
 	EN	Regenerate UDN
@@ -76,6 +76,12 @@ PLUGIN_UPNPPLAYER_LOGGING
 PLUGIN_UPNPPLAYER_LOGGING_DESC
 	EN	This plugin logs to the normal LMS server log under the category plugin.upnpplayer. Set that category to DEBUG on the Logging page for per-request detail (control point polls, notification fan-out), then read Server Log.
 
+PLUGIN_UPNPPLAYER_WEBSITE
+	EN	Plugin Website
+
+PLUGIN_UPNPPLAYER_WEBSITE_DESC
+	EN	Information and help for this plugin on the AA Audio website.
+
 PLUGIN_UPNPPLAYER_OPENHOME
 	EN	OpenHome
 
@@ -88,8 +94,3 @@ PLUGIN_UPNPPLAYER_FULL_PROTOCOL_INFO
 PLUGIN_UPNPPLAYER_FULL_PROTOCOL_INFO_DESC
 	EN	Off: the renderer tells control points it accepts FLAC, WAV and MP3 -- the short list JPLAY was confirmed with. On: it also lists AIFF, PCM, MP4/AAC, Ogg and DSD, for a control point that otherwise refuses or converts those formats. Turn it off again if JPLAY stops showing play controls. Changing this restarts the endpoint.
 
-PLUGIN_UPNPPLAYER_QUIET_WHILE_PLAYING
-	EN	No Discovery Replies While Playing
-
-PLUGIN_UPNPPLAYER_QUIET_WHILE_PLAYING_DESC
-	EN	On: discovery searches from control points are not answered while a track is playing, to keep network activity on the music machine to a minimum. A control point started during playback then finds the renderer only once playback pauses or stops (one already connected is not affected).

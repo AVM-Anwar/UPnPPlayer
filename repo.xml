@@ -4,16 +4,16 @@
     <title lang="EN">UPnP Player by AA Audio</title>
   </details>
   <plugins>
-    <plugin name="UPnPPlayer" version="0.1.11" minTarget="9.0" maxTarget="*">
+    <plugin name="UPnPPlayer" version="0.2.0" minTarget="9.0" maxTarget="*">
       <title lang="EN">UPnP Player</title>
-      <desc lang="EN">Expose an LMS player (SqueezeLite and others) as a UPnP/DLNA MediaRenderer, optionally with OpenHome. For JPLAY, mConnect, BubbleUPnP and other UPnP control points. Direct secured TIDAL &amp; Qobuz streaming without proxy. Pure Perl, any platform.</desc>
-      <changes lang="EN">UPnP AV: the control point is told when playback stops at the end of the queue; the next track is handed to LMS only once the current one has started.</changes>
+      <desc lang="EN">Expose SqueezeLite as UPnP AV Media Renderer. OpenHome optional. Tested with JPLAY, mConnect, BubbleUPnP and BubbleDS controllers. Direct secured TIDAL &amp; Qobuz streaming without proxy. Pure Perl.</desc>
+      <changes lang="EN">Licensed under GPL-2.0. UPnP AV: Play, Next and Previous are answered once the audio plays, and TRANSITIONING is no longer sent as an event. Announcements are valid for one day, re-sent every 12 hours; searches are always answered (option "No Discovery Replies While Playing" removed). OpenHome: every action is answered at once, followed by Buffering until the audio is heard, then Playing. Next, Previous and a Play of a new track are answered at once: the controller shows the new track straight away, its position starts when the audio does. A seek while paused no longer reports TRANSITIONING; control points are told when playback resumes after LMS refills its buffer. AA Audio renderer icons. No fixed delays: end of track, seek, OpenHome events, playlist saving, the first event after a subscribe and the restart after a settings change all follow events now. The next-track lead setting is removed. OpenHome: sample rate, bit depth and bit rate of streamed tracks are reported. The next track is added once the current one is playing. Play, Seek and track selection are answered once the audio plays. A volume or mute change is sent only to the kind of control point that made it.</changes>
       <category>tools</category>
-      <icon>https://raw.githubusercontent.com/AVM-Anwar/UPnPPlayer/main/UPnPPlayer/images/icon.png</icon>
-      <url>https://github.com/AVM-Anwar/UPnPPlayer/releases/download/v0.1.11/UPnPPlayer-0.1.11.zip</url>
-      <sha>7f07779ee98da4efb333e4a36152cd79091530c3</sha>
-      <creator>Anwar Ali of AA Audio</creator>
-      <link>https://github.com/AVM-Anwar/UPnPPlayer</link>
+      <url>https://github.com/AVM-Anwar/UPnPPlayer/releases/download/v0.2.0/UPnPPlayer-0.2.0.zip</url>
+      <sha>240772a1c1a62bbc4aef972ad7520b44bd59b97d</sha>
+      <creator>AA Audio</creator>
+      <email>info@aa-audio.com.my</email>
+      <link>https://aa-audio.com.my/lms-upnp-player/</link>
     </plugin>
   </plugins>
 </extensions>

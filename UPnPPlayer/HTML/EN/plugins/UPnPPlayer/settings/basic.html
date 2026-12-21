@@ -41,10 +41,6 @@
 		<input name="pref_fullProtocolInfo" type="checkbox" [% IF prefs.pref_fullProtocolInfo %] checked [% END %]>
 	[% END %]
 
-	[% WRAPPER setting title="PLUGIN_UPNPPLAYER_QUIET_WHILE_PLAYING" desc="PLUGIN_UPNPPLAYER_QUIET_WHILE_PLAYING_DESC" %] &nbsp;
-		<input name="pref_quietWhilePlaying" type="checkbox" [% IF prefs.pref_quietWhilePlaying %] checked [% END %]>
-	[% END %]
-
 	[% WRAPPER setting title="PLUGIN_UPNPPLAYER_UDN" desc="PLUGIN_UPNPPLAYER_UDN_DESC" %]
 		<code>[% currentUdn | html %]</code>
 		<br><br>
@@ -56,6 +52,10 @@
 
 	[% WRAPPER setting title="PLUGIN_UPNPPLAYER_LOGGING" desc="PLUGIN_UPNPPLAYER_LOGGING_DESC" %]
 		<a href="[% webroot %]settings/server/debugging.html" target="_blank">[% "PLUGIN_UPNPPLAYER_LOGGING" | string %]</a>
+	[% END %]
+
+	[% WRAPPER setting title="PLUGIN_UPNPPLAYER_WEBSITE" desc="PLUGIN_UPNPPLAYER_WEBSITE_DESC" %]
+		<a href="https://aa-audio.com.my/lms-upnp-player/" target="_blank">https://aa-audio.com.my/lms-upnp-player/</a>
 	[% END %]
 
 [% PROCESS settings/footer.html %]

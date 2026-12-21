@@ -1,7 +1,9 @@
 package Plugins::UPnPPlayer::Util;
-# © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio.
-# All rights reserved. Free for personal, non-commercial use.
-# Helpers. Request parsing works on UTF-8 bytes; decode only small fields (faster).
+# © 2026 The Optimization Expert PLT, registration no. 201704000244, trading as AA Audio.
+# Licensed under the GNU General Public License version 2 (GPL-2.0); see LICENSE.txt.
+#
+# Shared helpers: XML escaping, parsing of SOAP requests and metadata, time format conversions,
+# SOAP faults, UUIDs and HTTP dates.
 
 use strict;
 use warnings;
@@ -15,10 +17,12 @@ our @EXPORT_OK = qw(
 	soapFault httpDate generateUuid toBool
 );
 
+# true when LMS runs on Windows
 sub isWindows {
 	return defined(&main::ISWINDOWS) ? (main::ISWINDOWS() ? 1 : 0) : ($^O eq 'MSWin32' ? 1 : 0);
 }
 
+# escapes & < > " for XML
 sub xmlEscape {
 	my $s = shift;
 	return '' unless defined $s;
@@ -30,11 +34,13 @@ sub xmlEscape {
 	return $s;
 }
 
+# turns XML entities and character references back into text
 sub xmlUnescape {
 	my $s = shift;
 	return '' unless defined $s;
 	return $s unless index($s, '&') >= 0;
 
+	# numeric character references first, then the named entities
 	if (index($s, '&#') >= 0) {
 		my $chars = utf8::is_utf8($s);
 		$s =~ s/&#x([0-9a-fA-F]+);/_chr(hex($1), $chars)/ge;
@@ -48,6 +54,7 @@ sub xmlUnescape {
 	return $s;
 }
 
+# character for a numeric reference: UTF-8 bytes unless the text is already characters
 sub _chr {
 	my ($n, $asChars) = @_;
 	my $c = chr($n > 0x10FFFF ? 0xFFFD : $n);
@@ -55,6 +62,7 @@ sub _chr {
 	return $c;
 }
 
+# UTF-8 bytes to characters (left as is if already characters)
 sub decodeText {
 	my $b = shift;
 	return '' unless defined $b;
@@ -63,13 +71,15 @@ sub decodeText {
 	return Encode::decode('UTF-8', $b, Encode::FB_DEFAULT);
 }
 
+# H:MM:SS[.f] to seconds, 0 if not valid
 sub hmsToSeconds {
 	my $hms = shift;
 	return 0 unless defined $hms && length $hms;
 	my ($h, $m, $s) = $hms =~ /^\s*(\d+):(\d+):(\d+(?:\.\d+)?)/ or return 0;
-	return $h * 3600 + $m * 60 + int($s);
+	return $h * 3600 + $m * 60 + $s;
 }
 
+# UPnP seek time H:MM:SS[.f] to whole seconds, undef if not valid
 sub upnpTimeToSeconds {
 	my $t = shift;
 	return undef unless defined $t;
@@ -78,6 +88,7 @@ sub upnpTimeToSeconds {
 	return $h * 3600 + $m * 60 + $s;
 }
 
+# seconds to H:MM:SS, rounded
 sub secondsToHms {
 	my $v = shift;
 	$v = 0 unless defined $v && $v > 0;
@@ -85,6 +96,7 @@ sub secondsToHms {
 	return sprintf('%d:%02d:%02d', int($total / 3600), int(($total % 3600) / 60), $total % 60);
 }
 
+# 1 for 1, true or yes, else 0
 sub toBool {
 	my $v = shift;
 	return defined $v && $v =~ /^\s*(?:1|true|yes)\s*$/i ? 1 : 0;
@@ -92,18 +104,22 @@ sub toBool {
 
 use constant MAX_ARG => 128 * 1024;
 
+# reads each SOAP argument element into a hash (values cut at 128 KB)
 sub parseSoapArgs {
 	my %args;
 	return \%args unless defined $_[0];
 
 	my $p = 0;
+	# walk each '<': an element name, then its value up to the matching closing tag
 	while (($p = index($_[0], '<', $p)) >= 0) {
 		pos($_[0]) = $p + 1;
 
+		# an opening tag: read the element's value
 		if ($_[0] =~ /\G(\w+)\s*(\/?)>/gc) {
 			my ($name, $empty) = ($1, $2);
 			my $s = pos($_[0]);
 
+			# an empty element (<Name/>): empty value
 			if ($empty) {
 				$args{$name} = '';
 				$p = $s;
@@ -111,15 +127,18 @@ sub parseSoapArgs {
 			}
 
 			my $e = index($_[0], "</$name>", $s);
+			# no closing tag: skip it
 			if ($e < 0) {
 				$p = $s;
 				next;
 			}
 
 			my $v = substr($_[0], $s, $e - $s);
+			# CDATA content is escaped like ordinary text
 			if (index($v, '<![CDATA[') >= 0 && $v =~ /^\s*<!\[CDATA\[(.*)\]\]>\s*$/s) {
 				$v = xmlEscape($1);
 			}
+			# a value over 128 KB is cut, without leaving half an entity
 			if (length($v) > MAX_ARG) {
 				$v = substr($v, 0, MAX_ARG);
 				$v =~ s/&[^;&]{0,10}$//;
@@ -127,6 +146,7 @@ sub parseSoapArgs {
 			$args{$name} = $v;
 			$p = $e + length($name) + 3;
 		}
+		# not a tag: move on
 		else {
 			$p++;
 		}
@@ -134,6 +154,7 @@ sub parseSoapArgs {
 	return \%args;
 }
 
+# finds the next <name> element: its content, attributes and end position
 sub extractElement {
 	my ($xml, $name, $from) = @_;
 	return (undef, undef) unless defined $xml && length $xml;
@@ -142,6 +163,7 @@ sub extractElement {
 	my $len  = length($name) + 1;
 	$from ||= 0;
 
+	# find the next tag with exactly this name (not a longer name that starts the same)
 	while (1) {
 		my $p = index($xml, $open, $from);
 		return (undef, undef) if $p < 0;
@@ -152,6 +174,7 @@ sub extractElement {
 			return (undef, undef) if $gt < 0;
 
 			my $attrs = substr($xml, $p + $len, $gt - ($p + $len));
+			# a self-closing element has no content
 			if ($attrs =~ s/\/\s*$//) {
 				return ('', $attrs, $gt + 1);
 			}
@@ -165,6 +188,7 @@ sub extractElement {
 	}
 }
 
+# value of one attribute from an attribute string, unescaped
 sub extractAttr {
 	my ($attrs, $name) = @_;
 	return '' unless defined $attrs;
@@ -172,11 +196,13 @@ sub extractAttr {
 		: $attrs =~ /\b\Q$name\E\s*=\s*'([^']*)'/ ? xmlUnescape($1) : '';
 }
 
+# aborts the action with a UPnP error code and description
 sub soapFault {
 	my ($code, $desc) = @_;
 	die { code => $code, desc => $desc };
 }
 
+# random version-4 UUID
 sub generateUuid {
 	my @chars = split //, '0123456789abcdef';
 	my $uuid = '';
@@ -193,6 +219,7 @@ my @DAYS   = qw(Sun Mon Tue Wed Thu Fri Sat);
 my @MONTHS = qw(Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec);
 my ($dateAt, $dateStr) = (0, '');
 
+# HTTP date header value, worked out once per second
 sub httpDate {
 	my $t = shift || time();
 	return $dateStr if $t == $dateAt;

@@ -1,7 +1,9 @@
 package Plugins::UPnPPlayer::GENA;
-# © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio.
-# All rights reserved. Free for personal, non-commercial use.
-# SUBSCRIBE/UNSUBSCRIBE + NOTIFY. JPLAY gets its first NOTIFY before the SUBSCRIBE
+# © 2026 The Optimization Expert PLT, registration no. 201704000244, trading as AA Audio.
+# Licensed under the GNU General Public License version 2 (GPL-2.0); see LICENSE.txt.
+#
+# Event subscriptions: controllers subscribe to services and are sent NOTIFY messages when playback, track or volume change.
+# One controller at a time (a new one replaces the old one); JPLAY gets its first event before its SUBSCRIBE reply.
 
 use strict;
 use warnings;
@@ -27,24 +29,26 @@ use constant {
 	TIMEOUT        => 1800,
 	STALE          => 86400,
 	NOTIFY_TIMEOUT => 5,
-	HOLD_MAX       => 3,
-	FIRST_DELAY    => 0.2,
 };
 
 my %AV = (AVTransport => 1, RenderingControl => 1);
 
 my %SUBS;
 
+# true for an OpenHome service
 sub _isOh { return Plugins::UPnPPlayer::Descriptions::isOpenHome($_[0]) }
 
+# true for a service that can be subscribed to
 sub _known {
 	my $service = shift;
 	return 1 if $AV{$service} || $service eq 'ConnectionManager';
 	return _isOh($service) && $prefs->get('openHome') ? 1 : 0;
 }
 
+# true for a service that sends events
 sub _evented { return $AV{ $_[0] } || _isOh($_[0]) ? 1 : 0 }
 
+# true for JPLAY (by its user agent or its /Event callback)
 sub _isJplay {
 	my ($ua, $url) = @_;
 	return 1 if defined $ua && $ua =~ /jplay/i;
@@ -52,11 +56,13 @@ sub _isJplay {
 	return defined $path && $path eq '/Event' ? 1 : 0;
 }
 
+# host of a callback address
 sub _host {
 	my ($h) = $_[0] =~ m{^https?://(\[[^\]]+\]|[^/:]+)}i;
 	return lc($h // '');
 }
 
+# SUBSCRIBE, renewal and UNSUBSCRIBE; a new controller replaces the old ones
 sub handle {
 	my ($c, $req, $method, $service) = @_;
 
@@ -69,6 +75,7 @@ sub handle {
 	my $h = $req->{h};
 	main::INFOLOG && $log->is_info && $log->info("GENA $method $service from $c->{peer}");
 
+	# UNSUBSCRIBE: remove it; the playlist is released when the last subscriber goes
 	if ($method eq 'UNSUBSCRIBE') {
 		my $sid = $h->{sid};
 		return $respond->($c, 412, {}, '') unless $sid && $SUBS{$sid};
@@ -84,21 +91,25 @@ sub handle {
 		return;
 	}
 
+	# renewal of an existing subscription
 	if (my $sid = $h->{sid}) {
 		my $sub = $SUBS{$sid} or return $respond->($c, 412, {}, '');
 		$sub->{expires} = time() + TIMEOUT;
 		return $respond->($c, 200, { SID => $sid, TIMEOUT => 'Second-' . TIMEOUT }, '');
 	}
 
+	# a new subscription needs NT upnp:event and a callback address
 	return $respond->($c, 412, {}, '') if defined $h->{nt} && lc($h->{nt}) ne 'upnp:event';
 
 	my ($url) = ($h->{callback} // '') =~ /<(https?:\/\/[^>]+)>/i;
 	return $respond->($c, 412, {}, '') unless $url;
 
+	# JPLAY is told apart by its user agent or callback
 	my $ua    = $h->{'user-agent'} // '';
 	my $jplay = !_isOh($service) && _isJplay($ua, $url);
 	my $host  = _host($url);
 
+	# a new controller replaces every other controller's subscriptions, and its own old one for this service
 	my %dropped;
 	for my $sid (keys %SUBS) {
 		my $s = $SUBS{$sid};
@@ -113,6 +124,7 @@ sub handle {
 	}
 	$log->info("new controller $host takes over: dropped $dropped{$_} subscription(s) of $_") for sort keys %dropped;
 
+	# record the new subscription
 	my $sid = 'uuid:' . generateUuid();
 	my $sub = $SUBS{$sid} = {
 		sid      => $sid,
@@ -131,24 +143,28 @@ sub handle {
 
 	my %ok = (SID => $sid, TIMEOUT => 'Second-' . TIMEOUT);
 
+	# a service without events: reply only
 	if (!_evented($service)) {
 		return $respond->($c, 200, \%ok, '');
 	}
 
+	# standard controllers: reply, then the first event
 	if (!$jplay) {
+		# the first event goes once the SUBSCRIBE reply (with its SID) has been written out - no timer
+		$c->{onSent} = sub { _firstEvent($sub) };
 		$respond->($c, 200, \%ok, '');
-		Slim::Utils::Timers::setTimer($sub, Time::HiRes::time() + FIRST_DELAY, \&_firstEvent);
 		return;
 	}
 
 	my $client = Plugins::UPnPPlayer::State::targetClient()
 		or return $respond->($c, 200, \%ok, '');
 
+	# JPLAY: the SUBSCRIBE reply is held until the first NOTIFY has finished; no timer
 	$sub->{held} = $c;
-	Slim::Utils::Timers::setTimer($sub, Time::HiRes::time() + HOLD_MAX, \&_holdTimeout);
 	_enqueue($sub, _body($sub, $client), \&_releaseHeld);
 }
 
+# sends the first event to a new subscriber
 sub _firstEvent {
 	my $sub = shift;
 	return unless $SUBS{ $sub->{sid} };
@@ -158,28 +174,22 @@ sub _firstEvent {
 	_enqueue($sub, $body);
 }
 
+# sends JPLAY's held SUBSCRIBE reply
 sub _releaseHeld {
 	my $sub = shift;
 	my $c = delete $sub->{held} or return;
-	Slim::Utils::Timers::killTimers($sub, \&_holdTimeout);
 	Plugins::UPnPPlayer::HTTPServer::respond($c, 200,
 		{ SID => $sub->{sid}, TIMEOUT => 'Second-' . TIMEOUT }, '');
 }
 
-sub _holdTimeout {
-	my $sub = shift;
-	$log->info("GENA: first NOTIFY to $sub->{url} did not complete in time -- answering SUBSCRIBE anyway");
-	_releaseHeld($sub);
-}
-
+# removes a subscription
 sub _remove {
 	my $sid = shift;
 	my $sub = delete $SUBS{$sid} or return;
-	Slim::Utils::Timers::killTimers($sub, \&_holdTimeout);
-	Slim::Utils::Timers::killTimers($sub, \&_firstEvent);
 	_releaseHeld($sub) if $sub->{held};
 }
 
+# drops subscriptions expired for over a day
 sub _purgeStale {
 	my $now = time();
 	for my $sid (keys %SUBS) {
@@ -189,13 +199,16 @@ sub _purgeStale {
 	}
 }
 
+# number of subscriptions
 sub subscriberCount { return scalar keys %SUBS }
 
+# true if any OpenHome service is subscribed
 sub hasOpenHomeSubscriber {
 	for (values %SUBS) { return 1 if _isOh($_->{service}) }
 	return 0;
 }
 
+# sends the current state to subscribers (OpenHome only when it changed)
 sub notifyAll {
 	my %opt = @_;
 	return unless %SUBS;
@@ -204,10 +217,12 @@ sub notifyAll {
 	my $av = exists $opt{av} ? $opt{av} : 1;
 
 	my (%state, %body);
+	# each subscriber this call is for; one body is built per service and eventing style
 	for my $sid (sort keys %SUBS) {
 		my $sub = $SUBS{$sid};
 		my $svc = $sub->{service};
 
+		# OpenHome services if asked (or only the one named); UPnP AV likewise
 		if (_isOh($svc)) {
 			next unless $opt{oh};
 			next if $opt{ohOnly} && $svc ne $opt{ohOnly};
@@ -219,6 +234,7 @@ sub notifyAll {
 
 		my $b = $body{"$svc/$sub->{standard}"} //= _body($sub, $client, \%state);
 
+		# OpenHome: not sent again when nothing changed
 		if (_isOh($svc)) {
 			next if $sub->{last} eq $b;
 			$sub->{last} = $b;
@@ -229,6 +245,7 @@ sub notifyAll {
 	main::DEBUGLOG && $log->is_debug && $log->debug('notifyAll: ' . scalar(keys %SUBS) . ' subscriber(s)');
 }
 
+# state variables of a service
 sub _stateFor {
 	my ($service, $client) = @_;
 	return Plugins::UPnPPlayer::AVTransport::currentStateForEventing($client)      if $service eq 'AVTransport';
@@ -236,6 +253,7 @@ sub _stateFor {
 	return Plugins::UPnPPlayer::OpenHome::stateForEventing($service, $client);
 }
 
+# event body for a subscriber (OpenHome properties or UPnP AV LastChange)
 sub _body {
 	my ($sub, $client, $cache) = @_;
 	my $service = $sub->{service};
@@ -243,6 +261,7 @@ sub _body {
 	my $state = ($cache && $cache->{$service}) || _stateFor($service, $client);
 	$cache->{$service} = $state if $cache;
 
+	# OpenHome: one property per variable
 	if (_isOh($service)) {
 		my $props = '';
 		for (my $i = 0; $i < @$state; $i += 2) {
@@ -252,6 +271,7 @@ sub _body {
 		return '<?xml version="1.0"?><e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0">' . $props . '</e:propertyset>';
 	}
 
+	# UPnP AV: all variables in one LastChange (JPLAY style: no channel, no extra variables)
 	my $std = $sub->{standard};
 	my $rcs = $std && $service eq 'RenderingControl';
 	my $ch  = $rcs ? ' channel="Master"' : '';
@@ -271,6 +291,7 @@ sub _body {
 		. '</e:propertyset>';
 }
 
+# sends an event, or keeps the latest one while another is on its way
 sub _enqueue {
 	my ($sub, $body, $done) = @_;
 
@@ -281,6 +302,7 @@ sub _enqueue {
 	_send($sub, $body, $done);
 }
 
+# sends one NOTIFY, then any event that was waiting
 sub _send {
 	my ($sub, $body, $done) = @_;
 
@@ -288,6 +310,7 @@ sub _send {
 	my $seq = $sub->{seq}++;
 	$sub->{seq} = 1 if $sub->{seq} > 4294967295;
 
+	# when done: free the subscriber and send any event that was waiting
 	my $finish = sub {
 		$sub->{busy} = 0;
 		$done->($sub) if $done;
@@ -306,8 +329,10 @@ sub _send {
 		'Content-Type' => 'text/xml; charset="utf-8"',
 	);
 
+	# send the NOTIFY without blocking LMS
 	Slim::Networking::SimpleAsyncHTTP->new(
 		sub {
+			# delivered: log it if it works again after failures
 			if ($sub->{failures}) {
 				$log->info("GENA NOTIFY to SID=$sub->{sid} answered again after $sub->{failures} failed");
 				$sub->{failures} = 0;
@@ -319,6 +344,7 @@ sub _send {
 		sub {
 			my ($http, $error) = @_;
 
+			# failed: log the first failure only; drop the subscription if it has also expired
 			if (!$sub->{failures}++) {
 				$log->warn("GENA NOTIFY failed: SID=$sub->{sid} seq=$seq: " . ($error || 'unknown error')
 					. ' (further failures to it are counted, not logged)');
@@ -335,12 +361,9 @@ sub _send {
 	)->_createHTTPRequest('NOTIFY', $sub->{url}, @headers, $body);
 }
 
+# drops all subscriptions
 sub shutdown {
-	for my $sub (values %SUBS) {
-		Slim::Utils::Timers::killTimers($sub, \&_holdTimeout);
-		Slim::Utils::Timers::killTimers($sub, \&_firstEvent);
-		delete $sub->{held};
-	}
+	delete $_->{held} for values %SUBS;
 	%SUBS = ();
 }
 

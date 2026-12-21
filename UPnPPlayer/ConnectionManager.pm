@@ -1,7 +1,9 @@
 package Plugins::UPnPPlayer::ConnectionManager;
-# © 2026 The Optimization Expert PLT, registration no. 201704000244 (LLP0010370-LGN), trading as AA Audio.
-# All rights reserved. Free for personal, non-commercial use.
-# ConnectionManager:1. The short sink list is the default: widening it broke JPLAY eventing.
+# © 2026 The Optimization Expert PLT, registration no. 201704000244, trading as AA Audio.
+# Licensed under the GNU General Public License version 2 (GPL-2.0); see LICENSE.txt.
+#
+# UPnP AV connection manager: tells controllers which audio formats the renderer accepts.
+# A short list by default (a longer list broke JPLAY eventing); the full list is a setting.
 
 use strict;
 use warnings;
@@ -23,6 +25,7 @@ my $SINK_FULL = join ',', map { "http-get:*:audio/$_:*" } qw(
 	dsf x-dsf dff x-dff x-dsd
 );
 
+# formats the renderer accepts (short list, or full list if set)
 sub sinkProtocolInfo {
 	return $prefs->get('fullProtocolInfo') ? $SINK_FULL : $SINK;
 }
@@ -43,6 +46,7 @@ my %DISPATCH = (
 	},
 );
 
+# answers ConnectionManager actions
 sub handle {
 	my ($action, $args) = @_;
 	my $fn = $DISPATCH{$action} or soapFault(401, 'Invalid Action');

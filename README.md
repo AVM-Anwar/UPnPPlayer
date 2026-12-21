@@ -1,6 +1,6 @@
 # UPnPPlayer for Lyrion Music Server
 
-Version 0.2.0 · © 2026 The Optimization Expert PLT, registration no. 201704000244, trading as AA Audio. Licensed under GPL-2.0.
+Version 0.2.0 · © 2026 The Optimization Expert PLT, registration no. 201704000244, trading as [AA Audio](https://aa-audio.com.my/lms-upnp-player/). Licensed under GPL-2.0.
 
 UPnPPlayer makes a player connected to Lyrion Music Server (LMS) appear on your network as a UPnP/DLNA
 MediaRenderer, optionally with OpenHome. A UPnP control point such as JPLAY, mConnect or BubbleUPnP can then

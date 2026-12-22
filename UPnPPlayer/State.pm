@@ -34,6 +34,8 @@ sub resetState {
 		currentTrack   => 1,
 		seeking        => 0,
 		starting       => 0,
+		held           => 0,
+		startAt        => 0,
 		index          => undef,
 	);
 }
@@ -159,12 +161,23 @@ sub audible {
 	return (eval { $client->controller->isPlaying(1) } ? 1 : 0);
 }
 
+# true while paused, or while LMS is stopped on a track loaded during a pause
+sub paused {
+	my $client = shift;
+	my $mode = liveMode($client);
+	return $mode eq 'pause' || ($mode eq 'stop' && $S{held}) ? 1 : 0;
+}
+
+# a stop: the paused state and the start position end
+sub endHold { @S{qw(held startAt)} = (0, 0) }
+
 # UPnP AV transport state: TRANSITIONING while seeking or before the audio starts
 sub transportState {
 	my $client = shift;
 	return 'TRANSITIONING' if $S{seeking};
 	my $mode = liveMode($client);
 	return 'TRANSITIONING' if $mode eq 'play' && !audible($client);
+	return 'PAUSED_PLAYBACK' if paused($client);
 	return transportStateFor($mode);
 }
 
@@ -174,10 +187,11 @@ sub startingUp {
 	return $S{newTrack} && !$S{seeking} && transportState($client) eq 'TRANSITIONING' ? 1 : 0;
 }
 
-# position to report: 0 for a new track not heard yet, else the live position
+# position to report: where Play starts while stopped or not heard yet, else the live position
 sub positionNow {
 	my $client = shift;
-	return startingUp($client) ? 0 : livePosition($client);
+	return $S{startAt} || 0 if liveMode($client) eq 'stop' || startingUp($client);
+	return livePosition($client);
 }
 
 # current track's address, from the plugin's state or LMS
@@ -259,13 +273,13 @@ sub queuedIndex {
 # true if the given next track is queued in LMS
 sub queuedIsOurs { return queuedIndex(@_) >= 0 ? 1 : 0 }
 
-# clears LMS's playlist when UPnP control ends (if the setting asks, or forced)
+# clears LMS's playlist when UPnP control ends, if the setting asks
 sub releaseIfOwned {
-	my ($reason, $force) = @_;
+	my ($reason) = @_;
 	$reason ||= '';
 	return unless $S{owned};
 
-	return if !$force && !$prefs->get('clearPlaylistOnDisconnect');
+	return unless $prefs->get('clearPlaylistOnDisconnect');
 
 	my $client = targetClient();
 	resetState();

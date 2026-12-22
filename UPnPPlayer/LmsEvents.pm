@@ -63,7 +63,7 @@ sub _onEvent {
 	my ($event, $sub) = split(' ', $request->getRequestString, 3);
 	# handle it, then release waiting replies, held events, OpenHome changes and a due announcement
 	handle($client, $event // '', $sub // '');
-	$Plugins::UPnPPlayer::State::S{newTrack} = 0 if Plugins::UPnPPlayer::State::audible($client);
+	@Plugins::UPnPPlayer::State::S{qw(newTrack startAt)} = (0, 0) if Plugins::UPnPPlayer::State::audible($client);
 	Plugins::UPnPPlayer::AVTransport::checkAudible($client);
 	sendPending();
 	Plugins::UPnPPlayer::OpenHome::flush();
@@ -130,6 +130,11 @@ sub handle {
 	my ($client, $event, $sub) = @_;
 
 	my $mode = Plugins::UPnPPlayer::State::liveMode($client);
+
+	# a track loaded while paused: over once LMS plays, or when someone stops it
+	my $s = \%Plugins::UPnPPlayer::State::S;
+	$s->{held} = 0 if $mode ne 'stop';
+	Plugins::UPnPPlayer::State::endHold() if $s->{held} && $event eq 'stop';
 
 	syncLive($client, '');
 

@@ -79,7 +79,22 @@ sub skipToQueued {
 	return 1;
 }
 
-# plays a new track (or moves to the queued one, or restarts the same one)
+# loads a track into LMS without playing it; Play starts it
+sub _load {
+	my ($client, $uri, $title) = @_;
+	my $stopped = Plugins::UPnPPlayer::State::liveMode($client) eq 'stop';
+	{
+		local $Plugins::UPnPPlayer::State::BUSY = 1;
+		$client->execute(['playlist', 'clear']);
+		$client->execute(['playlist', 'add', $uri, $title]);
+	}
+	_tellHeld() if $stopped;
+}
+
+# tells controllers about a track loaded while paused (LMS sends no event)
+sub _tellHeld { Plugins::UPnPPlayer::LmsEvents::_notify('stop') if $Plugins::UPnPPlayer::State::S{held} }
+
+# sets a new track; while paused or stopped it waits for Play
 sub _setAVTransportURI {
 	my ($client, $args) = @_;
 
@@ -94,7 +109,7 @@ sub _setAVTransportURI {
 	my $mode = Plugins::UPnPPlayer::State::liveMode($client);
 
 	# the track already queued as next: move LMS on to it, no second open
-	if ($s->{owned} && $uri eq $s->{nextUri} && skipToQueued($client)) {
+	if ($mode eq 'play' && $s->{owned} && $uri eq $s->{nextUri} && skipToQueued($client)) {
 		Plugins::UPnPPlayer::State::setMeta($uri, $meta);
 		$s->{numberOfTracks} = 1;
 		$log->info("SetAVTransportURI: $uri (title=$meta->{title}) -- the queued track, already loading: no second open");
@@ -112,7 +127,7 @@ sub _setAVTransportURI {
 		return {};
 	}
 
-	# a new track: reset the state, clear LMS's playlist and play it
+	# a new track: reset the state, then play or load it
 	Plugins::UPnPPlayer::State::setMeta($uri, $meta);
 
 	$log->info("SetAVTransportURI: $uri (title=$meta->{title})");
@@ -125,6 +140,14 @@ sub _setAVTransportURI {
 	$s->{seeking}        = 0;
 	$s->{starting}       = 1;
 	$s->{newTrack}       = 1;
+	$s->{held}           = Plugins::UPnPPlayer::State::paused($client);
+	$s->{startAt}        = 0;
+
+	if ($mode ne 'play') {
+		_load($client, $uri, $meta->{title});
+		$log->info($s->{held} ? 'paused: the track waits for Play' : 'stopped: the track waits for Play');
+		return {};
+	}
 
 	local $Plugins::UPnPPlayer::State::BUSY = 1;
 	$client->execute(['playlist', 'clear']);
@@ -218,8 +241,25 @@ sub _setNextAVTransportURI {
 # starts playback; answered once the audio plays
 sub _play {
 	my ($client) = @_;
-	$client->execute(['play']);
+	resume($client);
 	return _answerOnceAudible($client, 'Play');
+}
+
+# plays; a stopped track starts at the position a Seek has set
+sub resume {
+	my ($client) = @_;
+
+	my $s  = \%Plugins::UPnPPlayer::State::S;
+	my $at = $s->{startAt};
+	return $client->execute(['play']) if Plugins::UPnPPlayer::State::liveMode($client) ne 'stop';
+
+	Plugins::UPnPPlayer::State::endHold();
+	# LMS is on another track now: the position was not meant for it
+	return $client->execute(['play']) unless $at && Plugins::UPnPPlayer::State::liveUrl($client) eq $s->{currentUri};
+
+	$s->{startAt}  = $at;
+	$s->{newTrack} = 1;
+	$client->execute(['playlist', 'index', '+0', 0, 0, { timeOffset => $at }]);
 }
 
 # holds the reply until the audio plays (17 s at most); at once if nothing is starting
@@ -279,6 +319,7 @@ sub _pause { $_[0]->execute(['pause', 1]);   return {}; }
 sub _stop {
 	my ($client) = @_;
 	Plugins::UPnPPlayer::OpenHome::onUserStop();
+	Plugins::UPnPPlayer::State::endHold();
 	$client->execute(['stop']);
 	return {};
 }
@@ -308,27 +349,51 @@ sub _seek {
 
 	$log->info("Seek $unit $target");
 
+	# stopped: LMS cannot seek, so the position is kept and Play starts there
+	my $s = \%Plugins::UPnPPlayer::State::S;
+	if ($s->{owned} && Plugins::UPnPPlayer::State::liveMode($client) eq 'stop') {
+		$s->{startAt} = $secs;
+		return {};
+	}
+
 	# mark the seek while playing, seek in LMS, answer once the audio plays
 	Plugins::UPnPPlayer::LmsEvents::beginSeek() if Plugins::UPnPPlayer::State::liveMode($client) eq 'play';
 	$client->execute(['time', $secs]);
 	return _answerOnceAudible($client, 'Seek');
 }
 
-# skips to the next track; answered once the audio plays
+# skips to the next track; stays paused or stopped
 sub _next {
 	my ($client) = @_;
 
-	# the OpenHome playlist is playing: its own Next keeps the place in the list
+	my $s      = \%Plugins::UPnPPlayer::State::S;
+	my $paused = Plugins::UPnPPlayer::State::paused($client);
+	my $mode   = Plugins::UPnPPlayer::State::liveMode($client);
+
+	# the OpenHome playlist is in use: its own Next keeps the place in the list
 	if (Plugins::UPnPPlayer::OpenHome::active()) {
-		Plugins::UPnPPlayer::OpenHome::nextTrack($client);
+		Plugins::UPnPPlayer::OpenHome::nextTrack($client, $mode ne 'play') or soapFault(701, 'Transition not available');
+		Plugins::UPnPPlayer::LmsEvents::_notify($mode) if $mode eq 'stop';
 		return _answerOnceAudible($client, 'Next');
+	}
+
+	# nothing comes next: LMS would go back to the first track
+	soapFault(701, 'Transition not available') if $s->{owned} && !length $s->{nextUri};
+
+	if ($s->{owned} && $mode ne 'play') {
+		my $uri = $s->{nextUri};
+		@$s{qw(currentUri nextUri seeking starting newTrack held startAt)} = ($uri, '', 0, 1, 1, $paused, 0);
+		$s->{currentTrack}++;
+		_load($client, $uri, (Plugins::UPnPPlayer::State::getMeta($uri) || {})->{title});
+		Plugins::UPnPPlayer::LmsEvents::_notify($mode) if $mode eq 'stop';
+		$log->info('Next while ' . ($paused ? 'paused' : 'stopped') . ": $uri waits for Play");
+		return {};
 	}
 
 	# make sure the next track is queued in LMS first
 	started($client);
 	_queueNext($client);
 
-	my $s = \%Plugins::UPnPPlayer::State::S;
 	# the queued track becomes the current one
 	if (length $s->{nextUri}) {
 		$s->{currentUri} = $s->{nextUri};
@@ -340,16 +405,24 @@ sub _next {
 	# move LMS on, without its own event being taken for an outside change
 	{
 		local $Plugins::UPnPPlayer::State::BUSY = 1;
-		$client->execute(['playlist', 'index', '+1']);
+		$client->execute(['playlist', 'index', '+1', $mode eq 'stop' ? (0, 1) : ()]);
 	}
 	return _answerOnceAudible($client, 'Next');
 }
 
-# plays the current track again from the start; answered once the audio plays
+# back to the start of the current track; stays paused or stopped
 sub _previous {
 	my ($client) = @_;
-	$Plugins::UPnPPlayer::State::S{newTrack} = 1;
+
+	my $s      = \%Plugins::UPnPPlayer::State::S;
+	my $paused = Plugins::UPnPPlayer::State::paused($client);
+	$s->{startAt} = 0;
+	return {} if Plugins::UPnPPlayer::State::liveMode($client) eq 'stop';
+
+	$s->{newTrack} = 1;
 	$client->execute(['playlist', 'index', '+0']);
+	# LMS stops a paused track it cannot seek in: still paused for controllers
+	$s->{held} = 1 if $paused && Plugins::UPnPPlayer::State::liveMode($client) eq 'stop';
 	return _answerOnceAudible($client, 'Previous');
 }
 
@@ -394,7 +467,7 @@ sub _getMediaInfo {
 	my $uri     = Plugins::UPnPPlayer::State::currentUri($client);
 	my $next    = $s->{nextUri};
 	my $meta    = Plugins::UPnPPlayer::State::getMeta($uri);
-	my $dur     = $meta && defined $meta->{duration} ? secondsToHms($meta->{duration}) : '0:00:00';
+	my $dur     = secondsToHms(Plugins::UPnPPlayer::State::durationFor($client, $uri));
 
 	return {
 		NrTracks           => $s->{numberOfTracks},

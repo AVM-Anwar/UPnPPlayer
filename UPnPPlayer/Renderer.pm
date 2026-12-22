@@ -178,7 +178,7 @@ sub start {
 	return $running;
 }
 
-# stops SSDP, HTTP, events and OpenHome, and releases the playlist
+# stops SSDP, HTTP, events and OpenHome; the playlist is cleared only if the setting asks
 sub stop {
 	my $class = shift;
 	return unless $running;
@@ -190,7 +190,8 @@ sub stop {
 	Plugins::UPnPPlayer::HTTPServer->stop;
 	Plugins::UPnPPlayer::GENA::shutdown();
 	Plugins::UPnPPlayer::OpenHome::stop();
-	Plugins::UPnPPlayer::State::releaseIfOwned('endpoint stopping', 1);
+	Plugins::UPnPPlayer::State::releaseIfOwned('endpoint stopping');
+	Plugins::UPnPPlayer::State::resetState();
 
 	$log->info('UPnP endpoint stopped');
 }

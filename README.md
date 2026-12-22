@@ -1,6 +1,6 @@
 # UPnPPlayer for Lyrion Music Server
 
-Version 0.2.1 · © 2026 The Optimization Expert PLT, registration no. 201704000244, trading as [AA Audio](https://aa-audio.com.my/lms-upnp-player/). Licensed under GPL-2.0.
+Version 0.2.3 · © 2026 The Optimization Expert PLT, registration no. 201704000244, trading as [AA Audio](https://aa-audio.com.my/lms-upnp-player/). Licensed under GPL-2.0.
 
 UPnPPlayer makes a player connected to Lyrion Music Server (LMS) appear on your network as a UPnP/DLNA
 MediaRenderer, optionally with OpenHome. A UPnP control point such as JPLAY, mConnect or BubbleUPnP can then
@@ -76,7 +76,7 @@ in the plugin settings.
 | Player to Control | *Automatic* uses the player running on the LMS machine itself, or the only player connected. With several players and none on the LMS machine, choose one. |
 | HTTP Port / Event Port | 8200 and 8201. Change only if they are in use. |
 | Advertise IP Address | Leave empty. Set it on a machine with several network adapters when control points cannot find the renderer. |
-| Clear Playlist on Disconnect | Off by default. On: when the last control point unsubscribes, the player's playlist is cleared, which stops the music. Many control points unsubscribe when their app goes to the background. When LMS shuts down, a playlist set by a control point is always cleared, so it is not restored at the next start. |
+| Clear Playlist on Disconnect | Off by default. On: when the last control point unsubscribes, the player's playlist is cleared, which stops the music. Many control points unsubscribe when their app goes to the background. The same applies when LMS shuts down: off keeps the playlist for the next start, on clears a playlist set by a control point. |
 | OpenHome | Off by default. Adds the OpenHome services for control points that use them (see below). |
 | Full Format List | Off: the renderer says it accepts FLAC, WAV and MP3. On: also AIFF, PCM, MP4/AAC, Ogg and DSD. Turn on if a control point refuses or converts those formats. |
 | Device Identity (UDN) | *Regenerate UDN* is for an LMS installation that was cloned from another machine. |

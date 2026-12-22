@@ -216,9 +216,9 @@ sub _started {
 	_queueNext(Plugins::UPnPPlayer::State::targetClient());
 }
 
-# plays a playlist track from the start
+# plays a playlist track from the start (with hold: only loads it)
 sub _start {
-	my ($client, $id) = @_;
+	my ($client, $id, $hold) = @_;
 	my $i = _index($id);
 	return if $i < 0;
 
@@ -235,6 +235,8 @@ sub _start {
 	$s->{currentTrack}   = $i + 1;
 	$s->{seeking}        = 0;
 	$s->{newTrack}       = 1;
+	$s->{held}           = $hold && Plugins::UPnPPlayer::State::paused($client) ? 1 : 0;
+	$s->{startAt}        = 0;
 
 	# OpenHome's own state
 	$currentId = $id;
@@ -243,13 +245,13 @@ sub _start {
 	$userStop  = 0;
 	$trackCount++;
 
-	$log->info("OpenHome: playing playlist track $id: $e->{uri} (title=$m->{title})");
+	$log->info('OpenHome: ' . ($hold ? $s->{held} ? 'paused on' : 'stopped on' : 'playing') . " playlist track $id: $e->{uri} (title=$m->{title})");
 
 	# clear LMS's playlist and play the track; the next one is queued once it plays
 	$pendingStart = 1;
 
 	_exec($client, 'playlist', 'clear');
-	_exec($client, 'playlist', 'play', $e->{uri}, $m->{title});
+	_exec($client, 'playlist', $hold ? 'add' : 'play', $e->{uri}, $m->{title});
 	_markDirty();
 }
 
@@ -267,12 +269,14 @@ sub _skipToQueued {
 	return 1;
 }
 
-# moves to the next playlist track: the queued one, else starts it
+# moves to the next playlist track (with hold: only loads it); false if there is none
 sub nextTrack {
-	my $client = shift;
+	my ($client, $hold) = @_;
 	my $n = _nextAfter($currentId);
-	if ($n) { _skipToQueued($client, $n) or _start($client, $n) }
+	if ($n && $hold) { _start($client, $n, 1) }
+	elsif ($n) { _skipToQueued($client, $n) or _start($client, $n) }
 	_post();
+	return $n;
 }
 
 # plays the current track again from the start
@@ -379,6 +383,7 @@ sub _endCheck {
 	return unless $active && !$userStop && !$pendingStart;
 	my $client = Plugins::UPnPPlayer::State::targetClient() or return;
 	return unless Plugins::UPnPPlayer::State::liveMode($client) eq 'stop';
+	return if $Plugins::UPnPPlayer::State::S{held};
 
 	my $now = Time::HiRes::time();
 	my $n   = _nextAfter($currentId);
@@ -400,14 +405,12 @@ sub _endCheck {
 	_post();
 }
 
-# true while a new track is not heard yet
-sub _startingUp { Plugins::UPnPPlayer::State::startingUp($_[0]) }
 
 # Playing, Paused, Stopped or Buffering
 sub _transportState {
 	my $client = shift or return 'Stopped';
 	my $mode = Plugins::UPnPPlayer::State::liveMode($client);
-	return 'Paused' if $mode eq 'pause';
+	return 'Paused' if Plugins::UPnPPlayer::State::paused($client);
 	return 'Stopped' if $mode ne 'play';
 	return Plugins::UPnPPlayer::State::transportState($client) eq 'TRANSITIONING' ? 'Buffering' : 'Playing';
 }
@@ -494,7 +497,7 @@ sub stateForEventing {
 		return [
 			TrackCount => $trackCount,
 			Duration   => ($client && length $uri ? int(Plugins::UPnPPlayer::State::durationFor($client, $uri) + 0.5) : 0),
-			Seconds    => ($client && !_startingUp($client) ? int(Plugins::UPnPPlayer::State::livePosition($client)) : 0),
+			Seconds    => ($client ? int(Plugins::UPnPPlayer::State::positionNow($client)) : 0),
 		];
 	}
 	# Volume: LMS volume and mute; balance and fade not supported
@@ -561,7 +564,7 @@ sub _playlist {
 	# Play: resume from pause, else start the current (or first) track
 	if ($a eq 'Play') {
 		if ($active) {
-			if ($mode eq 'pause') { $userStop = 0; $client->execute(['play']); _post(); return {} }
+			if (Plugins::UPnPPlayer::State::paused($client)) { $userStop = 0; Plugins::UPnPPlayer::AVTransport::resume($client); _post(); return {} }
 			return {} if $mode ne 'stop';
 		}
 		my $id = _index($currentId) >= 0 ? $currentId : _nextAfter(0);
@@ -572,7 +575,7 @@ sub _playlist {
 	}
 	# Pause and Stop
 	if ($a eq 'Pause') { $client->execute(['pause', 1]); return {} }
-	if ($a eq 'Stop')  { $userStop = 1; $client->execute(['stop']); return {} }
+	if ($a eq 'Stop')  { $userStop = 1; Plugins::UPnPPlayer::State::endHold(); $client->execute(['stop']); return {} }
 	# Next: move to the queued track if it is the next one, else start it
 	if ($a eq 'Next') { nextTrack($client); return {} }
 	# Previous: the track before, else restart the current one
@@ -598,8 +601,10 @@ sub _playlist {
 	# seek to a time (relative: from the current position)
 	if ($a eq 'SeekSecondAbsolute' || $a eq 'SeekSecondRelative') {
 		my ($v) = ($args->{Value} // '') =~ /^\s*(-?\d+)\s*$/ or soapFault(402, 'Invalid Args');
-		$v += int(Plugins::UPnPPlayer::State::livePosition($client)) if $a eq 'SeekSecondRelative';
+		$v += int(Plugins::UPnPPlayer::State::positionNow($client)) if $a eq 'SeekSecondRelative';
 		$v = 0 if $v < 0;
+		# paused on a loaded track: Play starts there
+		if ($mode eq 'stop' && $Plugins::UPnPPlayer::State::S{held}) { $Plugins::UPnPPlayer::State::S{startAt} = $v; _post(); return {} }
 		soapFault(801, 'Seek failed') if $mode eq 'stop';
 		Plugins::UPnPPlayer::LmsEvents::beginSeek() if $mode eq 'play';
 		$client->execute(['time', $v]);

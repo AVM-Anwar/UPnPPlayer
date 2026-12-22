@@ -37,10 +37,10 @@ sub handle {
 	return $fn->($client, $args);
 }
 
-# player volume, 0-100 (LMS keeps it negative while muted)
+# volume set for the player, 0-100, not LMS's fade level (LMS keeps it negative while muted)
 sub _volume {
 	my $client = shift;
-	return int(abs($client->volume || 0) + 0.5);
+	return int(abs($serverPrefs->client($client)->get('volume') || 0) + 0.5);
 }
 
 # 1 if the player is muted

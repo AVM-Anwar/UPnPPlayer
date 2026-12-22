@@ -37,10 +37,10 @@ sub handle {
 	return $fn->($client, $args);
 }
 
-# player volume, 0-100
+# player volume, 0-100 (LMS keeps it negative while muted)
 sub _volume {
 	my $client = shift;
-	return int(($client->volume || 0) + 0.5);
+	return int(abs($client->volume || 0) + 0.5);
 }
 
 # 1 if the player is muted

@@ -267,6 +267,14 @@ sub _skipToQueued {
 	return 1;
 }
 
+# moves to the next playlist track: the queued one, else starts it
+sub nextTrack {
+	my $client = shift;
+	my $n = _nextAfter($currentId);
+	if ($n) { _skipToQueued($client, $n) or _start($client, $n) }
+	_post();
+}
+
 # plays the current track again from the start
 sub _restartCurrent {
 	my $client = shift;
@@ -566,12 +574,7 @@ sub _playlist {
 	if ($a eq 'Pause') { $client->execute(['pause', 1]); return {} }
 	if ($a eq 'Stop')  { $userStop = 1; $client->execute(['stop']); return {} }
 	# Next: move to the queued track if it is the next one, else start it
-	if ($a eq 'Next') {
-		my $n = _nextAfter($currentId);
-		if ($n) { _skipToQueued($client, $n) or _start($client, $n) }
-		_post();
-		return {};
-	}
+	if ($a eq 'Next') { nextTrack($client); return {} }
 	# Previous: the track before, else restart the current one
 	if ($a eq 'Previous') {
 		my $p = _prevBefore($currentId);

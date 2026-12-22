@@ -8,7 +8,7 @@
 	<homepageURL>https://aa-audio.com.my/lms-upnp-player/</homepageURL>
 	<icon>plugins/UPnPPlayer/html/images/AA-icon-120.png</icon>
 	<id>c39b47f1-0f63-42db-8c15-e61c876f33cd</id>
-	<version>0.2.0</version>
+	<version>0.2.1</version>
 	<module>Plugins::UPnPPlayer::Plugin</module>
 	<optionsURL>plugins/UPnPPlayer/settings/basic.html</optionsURL>
 	<category>utilities</category>

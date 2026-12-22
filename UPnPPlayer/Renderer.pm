@@ -8,8 +8,11 @@ package Plugins::UPnPPlayer::Renderer;
 use strict;
 use warnings;
 
+use IO::Handle;
+use Socket qw(PF_INET SOCK_DGRAM SOCK_RAW inet_aton inet_ntoa pack_sockaddr_in unpack_sockaddr_in);
 use Time::HiRes ();
 
+use Slim::Networking::IO::Select;
 use Slim::Utils::Log;
 use Slim::Utils::Prefs;
 use Slim::Utils::Timers;
@@ -29,6 +32,14 @@ my $prefs = preferences('plugin.upnpplayer');
 my $running;
 my $clientSubscribed;
 my $ip = '';
+my $netWatch;
+
+# Linux netlink: link, IPv4 address and IPv4 route changes
+use constant {
+	AF_NETLINK    => 16,
+	NETLINK_ROUTE => 0,
+	NET_CHANGES   => 0x1 | 0x10 | 0x40,
+};
 
 # watches for players connecting
 sub init {
@@ -41,10 +52,13 @@ sub init {
 # starts the renderer when the target player connects
 sub _onClientEvent {
 	my $request = shift;
-	return if $running;
+	return if $running && !_noNetwork();
 
 	my (undef, $sub) = split(' ', $request->getRequestString, 3);
 	return unless defined $sub && ($sub eq 'new' || $sub eq 'reconnect');
+
+	# started before the network was up: a player connecting may mean it is up now
+	return refreshAddress() if $running;
 
 	my $client = $request->client or return;
 	return unless Plugins::UPnPPlayer::State::resolveTarget();
@@ -62,9 +76,51 @@ sub _lanIp {
 	return $want if $want && $want =~ /^\d{1,3}(?:\.\d{1,3}){3}$/;
 
 	for my $cand (Slim::Utils::Network::serverAddr(), Slim::Utils::Network::hostAddr()) {
-		return $cand if defined $cand && $cand =~ /^\d{1,3}(?:\.\d{1,3}){3}$/ && $cand ne '0.0.0.0';
+		next unless defined $cand && $cand =~ /^\d{1,3}(?:\.\d{1,3}){3}$/ && $cand ne '0.0.0.0';
+		# LMS keeps 127.0.0.1 when it started before the network: look again
+		return $cand =~ /^127\./ ? _routeIp() || $cand : $cand;
 	}
 	return undef;
+}
+
+# this computer's address on the default route, undef if there is none (nothing is sent)
+sub _routeIp {
+	socket(my $s, PF_INET, SOCK_DGRAM, scalar getprotobyname('udp')) or return undef;
+	connect($s, pack_sockaddr_in(123, inet_aton('192.43.244.18'))) or return undef;
+	my $addr = inet_ntoa((unpack_sockaddr_in(getsockname($s)))[1]);
+	return $addr =~ /^(?:0|127|169\.254)\./ ? undef : $addr;
+}
+
+# true while the renderer runs on 127.x because there was no network
+sub _noNetwork { return $running && $ip =~ /^127\./ && !$prefs->get('bindIp') ? 1 : 0 }
+
+# Linux: the kernel reports network changes on a netlink socket (no polling)
+sub _watchNetwork {
+	return if $netWatch || $^O ne 'linux';
+
+	my $s;
+	if (!socket($s, AF_NETLINK, SOCK_RAW, NETLINK_ROUTE) || !bind($s, pack('SSLL', AF_NETLINK, 0, 0, NET_CHANGES))) {
+		$log->warn("Could not watch for the network: $!");
+		return;
+	}
+	$s->blocking(0);
+	$netWatch = $s;
+	Slim::Networking::IO::Select::addRead($netWatch, \&_onNetworkChange);
+}
+
+# stops watching for network changes
+sub _unwatchNetwork {
+	return unless $netWatch;
+	Slim::Networking::IO::Select::removeRead($netWatch);
+	close($netWatch);
+	undef $netWatch;
+}
+
+# the kernel reported a change: read the messages, then restart if there is a LAN address now
+sub _onNetworkChange {
+	my $s = shift;
+	1 while sysread($s, my $buf, 8192);
+	refreshAddress();
 }
 
 # starts HTTP, OpenHome and SSDP for the target player
@@ -112,7 +168,14 @@ sub start {
 	$log->info(sprintf('UPnP endpoint running: "%s" target=%s http=%s:%d events=%d openhome=%s',
 		$prefs->get('friendlyName'), Plugins::UPnPPlayer::State::targetMac(), $ip, $httpPort, $eventPort,
 		$openHome ? 'on' : 'off'));
-	return 1;
+
+	# no network yet: restart on the LAN address once there is one
+	if (_noNetwork()) {
+		$log->warn("no network yet, running on $ip until there is a LAN address");
+		_watchNetwork();
+		refreshAddress();
+	}
+	return $running;
 }
 
 # stops SSDP, HTTP, events and OpenHome, and releases the playlist
@@ -121,6 +184,7 @@ sub stop {
 	return unless $running;
 	$running = 0;
 
+	_unwatchNetwork();
 	Plugins::UPnPPlayer::SSDP->stop;
 	Plugins::UPnPPlayer::LmsEvents::flush();
 	Plugins::UPnPPlayer::HTTPServer->stop;

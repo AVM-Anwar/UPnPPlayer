@@ -318,6 +318,12 @@ sub _seek {
 sub _next {
 	my ($client) = @_;
 
+	# the OpenHome playlist is playing: its own Next keeps the place in the list
+	if (Plugins::UPnPPlayer::OpenHome::active()) {
+		Plugins::UPnPPlayer::OpenHome::nextTrack($client);
+		return _answerOnceAudible($client, 'Next');
+	}
+
 	# make sure the next track is queued in LMS first
 	started($client);
 	_queueNext($client);

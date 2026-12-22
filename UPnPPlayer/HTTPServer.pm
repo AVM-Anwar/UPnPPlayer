@@ -301,7 +301,7 @@ sub respond {
 
 	my $head = "HTTP/1.1 $code " . ($STATUS{$code} || 'OK') . "\r\n"
 		. 'Date: ' . httpDate() . "\r\n"
-		. "Server: LMS UPnPPlayer/0.2.0 UPnP/1.0\r\n"
+		. "Server: LMS UPnPPlayer/0.2.1 UPnP/1.0\r\n"
 		. "Connection: close\r\n"
 		. 'Content-Length: ' . length($body) . "\r\n";
 	$head .= "$_: $headers->{$_}\r\n" for sort keys %{ $headers || {} };

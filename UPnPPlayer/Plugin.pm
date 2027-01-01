@@ -17,6 +17,7 @@ use Plugins::UPnPPlayer::Util qw(generateUuid);
 use Plugins::UPnPPlayer::State;
 use Plugins::UPnPPlayer::Renderer;
 use Plugins::UPnPPlayer::LmsEvents;
+use Plugins::UPnPPlayer::LmsFixes;
 use Plugins::UPnPPlayer::RemoteMetadata;
 use Plugins::UPnPPlayer::Settings;
 
@@ -69,12 +70,13 @@ sub initPlugin {
 		qw(udn friendlyName targetPlayer httpPort eventPort bindIp openHome fullProtocolInfo));
 
 	Plugins::UPnPPlayer::RemoteMetadata->init;
+	Plugins::UPnPPlayer::LmsFixes->init;
 	Plugins::UPnPPlayer::LmsEvents->init;
 	Plugins::UPnPPlayer::Renderer->init;
 
 	Plugins::UPnPPlayer::Renderer->start;
 
-	$log->info('UPnPPlayer 0.2.4 (Perl) initialised, UDN=' . $prefs->get('udn'));
+	$log->info('UPnPPlayer 0.2.5 (Perl) initialised, UDN=' . $prefs->get('udn'));
 
 	return 1;
 }

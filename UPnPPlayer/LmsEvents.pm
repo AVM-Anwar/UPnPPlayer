@@ -111,7 +111,7 @@ sub syncLive {
 		$s->{nextUri}    = '';
 	}
 
-	Plugins::UPnPPlayer::State::rekeyMeta($rekeyFrom, $url);
+	Plugins::UPnPPlayer::State::rekeyMeta($rekeyFrom, $url) unless Plugins::UPnPPlayer::State::getMeta($url);
 	Plugins::UPnPPlayer::OpenHome::onAdvance($client) if $advanced;
 	return 1;
 }
